@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "307825129575",
+    "project_id": "ween-3e2ac",
+    "storage_bucket": "ween-3e2ac.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:307825129575:android:c242e1789d683a8f3ffcc2",
+        "android_client_info": {
+          "package_name": "com.example.ween_admin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBS5zd6oFfMa3S3PsWmhoAisoF5Y5odK9k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

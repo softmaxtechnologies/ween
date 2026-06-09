@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "307825129575",
+    "project_id": "ween-3e2ac",
+    "storage_bucket": "ween-3e2ac.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:307825129575:android:c242e1789d683a8f3ffcc2",
+        "android_client_info": {
+          "package_name": "com.example.ween_admin"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "307825129575-v3bchmh1ajuebvr6l00j8cc09j1orv57.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.ween_admin",
+            "certificate_hash": "7a994f864e08fef04b4da5b849dd5b5d6f58e234"
+          }
+        },
+        {
+          "client_id": "307825129575-21o9hm758d8v833l3cjcgp2fi69geiia.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBS5zd6oFfMa3S3PsWmhoAisoF5Y5odK9k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "307825129575-21o9hm758d8v833l3cjcgp2fi69geiia.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "307825129575-3qhb9ht5oo6s0buj36j4h9rtfe9pqs5a.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.weenAdmin"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
