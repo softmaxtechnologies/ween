@@ -1,54 +1,52 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:provider/provider.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
-// BRAND TOKENS
+// BRAND TOKENS - Modern Blue + Yellow + White Theme (No Overflow)
 // ══════════════════════════════════════════════════════════════════════════════
-class C {
-  // Emerald-green + warm coral palette
-  static const Color green1 = Color(0xFF00695C); // deep teal-green
-  static const Color green2 = Color(0xFF26A69A); // medium teal
-  static const Color coral = Color(0xFFFF6E6E); // warm coral accent
-  static const Color gold = Color(0xFFFFB300); // amber
-  static const Color bgLight = Color(0xFFF4F9F8);
-  static const Color surface = Color(0xFFFFFFFF);
+class AppColors {
+  static const Color primaryDarkBlue = Color(0xFF0E3F7A);
+  static const Color secondaryBlue = Color(0xFF1975B1);
+  static const Color lightBlue = Color(0xFF6696BB);
+  static const Color whiteBg = Color(0xFFF5F8FC);
+  static const Color yellowHighlight = Color(0xFFE4BF1A);
+  static const Color lightYellow = Color(0xFFE6CA6E);
+  static const Color redLogo = Color(0xFFD7291C);
+  static const Color darkText = Color(0xFF1A2A3A);
+  static const Color oliveGreen = Color(0xFF69762D);
+  static const Color greyText = Color(0xFF6B7A8A);
 
-  // Dark
-  static const Color bgDark = Color(0xFF0D1F1E);
-  static const Color surfDark = Color(0xFF132420);
-  static const Color green1D = Color(0xFF4DB6AC);
+  static const List<Color> primaryGradient = [primaryDarkBlue, secondaryBlue];
 
-  static const List<Color> grad = [Color(0xFF00695C), Color(0xFF26A69A)];
-  static const List<Color> gradDark = [Color(0xFF0D1F1E), Color(0xFF132420)];
-
-  // Status
-  static Color status(String s) {
-    switch (s) {
+  static Color statusColor(String status) {
+    switch (status) {
       case 'pending':
         return const Color(0xFFFF8F00);
       case 'confirmed':
-        return const Color(0xFF1565C0);
+        return const Color(0xFF0E3F7A);
       case 'processing':
-        return const Color(0xFF6A1B9A);
+        return const Color(0xFF1975B1);
       case 'shipped':
-        return const Color(0xFF00838F);
+        return const Color(0xFF6696BB);
       case 'delivered':
-        return const Color(0xFF2E7D32);
+        return const Color(0xFF69762D);
       case 'cancelled':
-        return const Color(0xFFC62828);
+        return const Color(0xFFD7291C);
       default:
         return Colors.grey;
     }
   }
 
-  static IconData statusIcon(String s) {
-    switch (s) {
+  static IconData statusIcon(String status) {
+    switch (status) {
       case 'pending':
         return Icons.hourglass_top_rounded;
       case 'confirmed':
@@ -68,40 +66,22 @@ class C {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// HELPERS — safe Firestore casting
+// HELPERS
 // ══════════════════════════════════════════════════════════════════════════════
-
-/// Safely cast Firestore doc data — avoids _InternalLinkedHashMap cast errors
-Map<String, dynamic> _safeMap(dynamic raw) {
+Map<String, dynamic> safeMap(dynamic raw) {
   if (raw == null) return {};
   if (raw is Map<String, dynamic>) return raw;
-  // Firestore sometimes returns Map<Object?, Object?>
   return Map<String, dynamic>.from(raw as Map);
 }
 
-/// Safe numeric → double
-double _toDouble(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
+double toDouble(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
+int toInt(dynamic v) => (v as num?)?.toInt() ?? 0;
 
-/// Safe int
-int _toInt(dynamic v) => (v as num?)?.toInt() ?? 0;
-
-Widget _emptyState(IconData icon, String title, String sub) => Center(
-  child: Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      Icon(icon, size: 72, color: Colors.grey[300]),
-      const SizedBox(height: 16),
-      Text(
-        title,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 6),
-      Text(sub, style: TextStyle(fontSize: 13, color: Colors.grey[400])),
-    ],
-  ),
-);
-
-void _toast(BuildContext ctx, String msg, {Color color = C.green2}) {
+void showToast(
+  BuildContext ctx,
+  String msg, {
+  Color color = AppColors.secondaryBlue,
+}) {
   ScaffoldMessenger.of(ctx).showSnackBar(
     SnackBar(
       content: Text(
@@ -114,6 +94,7 @@ void _toast(BuildContext ctx, String msg, {Color color = C.green2}) {
       backgroundColor: color,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      duration: const Duration(seconds: 2),
     ),
   );
 }
@@ -138,7 +119,7 @@ class MyApp extends StatelessWidget {
       ],
       child: Consumer<ThemeProvider>(
         builder: (_, tp, __) => MaterialApp(
-          title: 'Ween Admin',
+          title: 'Admin Panel',
           debugShowCheckedModeBanner: false,
           theme: tp.lightTheme,
           darkTheme: tp.darkTheme,
@@ -151,7 +132,7 @@ class MyApp extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// THEME PROVIDER
+// THEME PROVIDER (Fixed for all screens - no overflow)
 // ══════════════════════════════════════════════════════════════════════════════
 class ThemeProvider extends ChangeNotifier {
   ThemeMode _mode = ThemeMode.system;
@@ -163,96 +144,114 @@ class ThemeProvider extends ChangeNotifier {
 
   ThemeData get lightTheme => ThemeData(
     brightness: Brightness.light,
-    scaffoldBackgroundColor: C.bgLight,
+    scaffoldBackgroundColor: AppColors.whiteBg,
+    fontFamily: 'Poppins',
+    useMaterial3: true,
     colorScheme: const ColorScheme.light(
-      primary: C.green1,
-      secondary: C.green2,
-      surface: C.surface,
-      tertiary: C.coral,
+      primary: AppColors.primaryDarkBlue,
+      secondary: AppColors.secondaryBlue,
+      surface: Colors.white,
+      tertiary: AppColors.yellowHighlight,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: C.green1,
+      backgroundColor: AppColors.primaryDarkBlue,
       elevation: 0,
       centerTitle: true,
       titleTextStyle: TextStyle(
         color: Colors.white,
         fontSize: 18,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.4,
+        fontWeight: FontWeight.w600,
       ),
       iconTheme: IconThemeData(color: Colors.white),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
-      color: C.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: 2,
+      shadowColor: Colors.black.withOpacity(0.05),
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: C.green1,
+        backgroundColor: AppColors.primaryDarkBlue,
         foregroundColor: Colors.white,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFFE8F5F3),
+      fillColor: Colors.white,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: C.green2, width: 2),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.secondaryBlue, width: 2),
       ),
-      labelStyle: const TextStyle(color: C.green1),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey[200]!),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     ),
   );
 
   ThemeData get darkTheme => ThemeData(
     brightness: Brightness.dark,
-    scaffoldBackgroundColor: C.bgDark,
+    scaffoldBackgroundColor: const Color(0xFF121212),
+    fontFamily: 'Poppins',
+    useMaterial3: true,
     colorScheme: const ColorScheme.dark(
-      primary: C.green1D,
-      secondary: C.green2,
-      surface: C.surfDark,
-      tertiary: C.coral,
+      primary: AppColors.secondaryBlue,
+      secondary: AppColors.lightBlue,
+      surface: Color(0xFF1E1E1E),
+      tertiary: AppColors.yellowHighlight,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: C.surfDark,
+      backgroundColor: Color(0xFF1A1A2E),
       elevation: 0,
       centerTitle: true,
       titleTextStyle: TextStyle(
         color: Colors.white,
         fontSize: 18,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.4,
+        fontWeight: FontWeight.w600,
       ),
       iconTheme: IconThemeData(color: Colors.white),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: C.surfDark,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      color: const Color(0xFF1E1E2E),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.secondaryBlue,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFF1A3330),
+      fillColor: const Color(0xFF2A2A3A),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: C.green2, width: 2),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.secondaryBlue, width: 2),
       ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     ),
   );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// AUTH PROVIDER
+// AUTH PROVIDER (Fixed: Proper role management)
 // ══════════════════════════════════════════════════════════════════════════════
 class AuthProvider extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -260,9 +259,10 @@ class AuthProvider extends ChangeNotifier {
   final FirebaseFirestore _fs = FirebaseFirestore.instance;
 
   User? _user;
-  bool _loading = false;
+  bool _loading = true;
   bool _isAdmin = false;
   String? _error;
+  Stream<DocumentSnapshot>? _userDocStream;
 
   User? get user => _user;
   bool get isLoading => _loading;
@@ -270,27 +270,37 @@ class AuthProvider extends ChangeNotifier {
   String? get errorMessage => _error;
 
   AuthProvider() {
-    _auth.authStateChanges().listen((u) {
+    _auth.authStateChanges().listen((u) async {
       _user = u;
       if (u != null) {
-        _checkAdmin(u.uid);
+        await _setupUserStream(u.uid);
       } else {
         _isAdmin = false;
+        _userDocStream = null;
+        _loading = false;
         notifyListeners();
       }
     });
   }
 
-  Future<void> _checkAdmin(String uid) async {
-    try {
-      final doc = await _fs.collection('users').doc(uid).get();
-      _isAdmin = doc.exists
-          ? (doc.data()?['isAdmin'] as bool? ?? false)
-          : false;
-    } catch (_) {
-      _isAdmin = false;
-    }
-    notifyListeners();
+  Future<void> _setupUserStream(String uid) async {
+    _userDocStream = _fs.collection('users').doc(uid).snapshots();
+    _userDocStream?.listen(
+      (doc) {
+        if (doc.exists) {
+          final data = doc.data() as Map<String, dynamic>?;
+          _isAdmin = data?['isAdmin'] as bool? ?? false;
+        } else {
+          _isAdmin = false;
+        }
+        _loading = false;
+        notifyListeners();
+      },
+      onError: (error) {
+        _loading = false;
+        notifyListeners();
+      },
+    );
   }
 
   Future<User?> signInWithGoogle(BuildContext context) async {
@@ -324,17 +334,18 @@ class AuthProvider extends ChangeNotifier {
       final doc = await docRef.get();
 
       if (!doc.exists) {
+        // First time user - set as customer by default
         await docRef.set({
           'name': user.displayName ?? 'User',
           'email': user.email ?? '',
           'phone': '',
           'photoUrl': user.photoURL ?? '',
-          'isAdmin': true,
-          'userType': 'admin',
+          'isAdmin': false, // Default: customer
+          'userType': 'customer',
           'createdAt': FieldValue.serverTimestamp(),
           'lastLogin': FieldValue.serverTimestamp(),
         });
-        _isAdmin = true;
+        _isAdmin = false;
       } else {
         _isAdmin = doc.data()?['isAdmin'] as bool? ?? false;
         await docRef.update({'lastLogin': FieldValue.serverTimestamp()});
@@ -353,20 +364,17 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    try {
-      await _gsi.signOut();
-      await _auth.signOut();
-      _user = null;
-      _isAdmin = false;
-      notifyListeners();
-    } catch (e) {
-      debugPrint('SignOut: $e');
-    }
+    await _gsi.signOut();
+    await _auth.signOut();
+    _user = null;
+    _isAdmin = false;
+    _userDocStream = null;
+    notifyListeners();
   }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// AUTH WRAPPER
+// AUTH WRAPPER & SPLASH
 // ══════════════════════════════════════════════════════════════════════════════
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
@@ -380,9 +388,6 @@ class AuthWrapper extends StatelessWidget {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// SPLASH
-// ══════════════════════════════════════════════════════════════════════════════
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
   @override
@@ -390,51 +395,41 @@ class SplashScreen extends StatelessWidget {
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: C.grad,
-          ),
+          gradient: LinearGradient(colors: AppColors.primaryGradient),
         ),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Shimmer.fromColors(
-                baseColor: Colors.white,
-                highlightColor: Colors.white54,
-                child: Container(
-                  width: 90,
-                  height: 90,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: Colors.white38, width: 2),
-                  ),
-                  child: const Icon(
-                    Icons.storefront_rounded,
-                    size: 50,
-                    color: Colors.white,
-                  ),
+              Container(
+                width: 90,
+                height: 90,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: const Icon(
+                  Icons.admin_panel_settings_rounded,
+                  size: 50,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(height: 24),
               const Text(
-                'WEEN',
+                'ADMIN PANEL',
                 style: TextStyle(
-                  fontSize: 44,
+                  fontSize: 28,
                   fontWeight: FontWeight.w900,
                   color: Colors.white,
-                  letterSpacing: 12,
+                  letterSpacing: 4,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
-                'Samriddhi Industries',
+                'Complete Management Solution',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   color: Colors.white.withOpacity(0.7),
-                  letterSpacing: 2,
                 ),
               ),
               const SizedBox(height: 48),
@@ -455,279 +450,182 @@ class SplashScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// LOGIN
+// LOGIN SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
-  @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ac;
-  late Animation<double> _fade;
-  late Animation<Offset> _slide;
-
-  @override
-  void initState() {
-    super.initState();
-    _ac = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _fade = CurvedAnimation(parent: _ac, curve: Curves.easeOut);
-    _slide = Tween(
-      begin: const Offset(0, 0.07),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _ac, curve: Curves.easeOut));
-    _ac.forward();
-  }
-
-  @override
-  void dispose() {
-    _ac.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: dark ? C.gradDark : C.grad,
-          ),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(colors: AppColors.primaryGradient),
         ),
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: FadeTransition(
-                opacity: _fade,
-                child: SlideTransition(
-                  position: _slide,
-                  child: Column(
-                    children: [
-                      // Logo badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(60),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.admin_panel_settings_rounded,
+                          color: Colors.white,
+                          size: 32,
                         ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(40),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.3),
+                        SizedBox(width: 12),
+                        Text(
+                          'ADMIN',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            letterSpacing: 3,
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                Icons.storefront_rounded,
-                                size: 22,
-                                color: C.green1,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const Text(
-                              'WEEN',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: 5,
-                              ),
-                            ),
-                          ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(32),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black26, blurRadius: 40),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'Welcome Back',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryDarkBlue,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Samriddhi Industries',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withOpacity(0.6),
-                          letterSpacing: 2,
+                        const SizedBox(height: 8),
+                        Text(
+                          'Sign in to manage your store',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey[500],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 36),
-
-                      // Card
-                      Container(
-                        decoration: BoxDecoration(
-                          color: dark ? C.surfDark : Colors.white,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
-                              blurRadius: 40,
-                              offset: const Offset(0, 12),
+                        const SizedBox(height: 28),
+                        if (auth.errorMessage != null)
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 16),
+                            decoration: BoxDecoration(
+                              color: AppColors.redLogo.withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.all(30),
-                        child: Column(
-                          children: [
-                            Text(
-                              'Admin Sign In',
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                color: dark ? Colors.white : C.green1,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Access your business dashboard',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: dark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[500],
-                              ),
-                            ),
-                            const SizedBox(height: 28),
-
-                            if (auth.errorMessage != null)
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                margin: const EdgeInsets.only(bottom: 18),
-                                decoration: BoxDecoration(
-                                  color: C.coral.withOpacity(0.08),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: C.coral.withOpacity(0.4),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.error_outline_rounded,
-                                      color: C.coral,
-                                      size: 18,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        auth.errorMessage!,
-                                        style: const TextStyle(
-                                          color: C.coral,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-
-                            SizedBox(
-                              width: double.infinity,
-                              height: 52,
-                              child: ElevatedButton(
-                                onPressed: auth.isLoading
-                                    ? null
-                                    : () async {
-                                        final user = await auth
-                                            .signInWithGoogle(context);
-                                        if (user != null && context.mounted) {
-                                          _toast(
-                                            context,
-                                            'Welcome, ${user.displayName}!',
-                                          );
-                                        }
-                                      },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: dark
-                                      ? const Color(0xFF1A3330)
-                                      : C.bgLight,
-                                  foregroundColor: dark
-                                      ? Colors.white
-                                      : C.green1,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                    side: BorderSide(
-                                      color: dark
-                                          ? Colors.white12
-                                          : C.green1.withOpacity(0.2),
-                                    ),
-                                  ),
-                                ),
-                                child: auth.isLoading
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: C.green2,
-                                        ),
-                                      )
-                                    : Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Image.network(
-                                            'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
-                                            height: 22,
-                                            width: 22,
-                                            errorBuilder: (_, __, ___) =>
-                                                const Icon(
-                                                  Icons.login,
-                                                  size: 22,
-                                                ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          const Text(
-                                            'Continue with Google',
-                                            style: TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            child: Row(
                               children: [
-                                Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 13,
-                                  color: Colors.grey[400],
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: AppColors.redLogo,
+                                  size: 18,
                                 ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Authorized personnel only',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[400],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    auth.errorMessage!,
+                                    style: const TextStyle(
+                                      color: AppColors.redLogo,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
+                          ),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: ElevatedButton(
+                            onPressed: auth.isLoading
+                                ? null
+                                : () async {
+                                    final user = await auth.signInWithGoogle(
+                                      context,
+                                    );
+                                    if (user != null && context.mounted) {
+                                      showToast(
+                                        context,
+                                        'Welcome ${user.displayName?.split(' ').first ?? "User"}!',
+                                      );
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.whiteBg,
+                              foregroundColor: AppColors.primaryDarkBlue,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            child: auth.isLoading
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.g_mobiledata, size: 26),
+                                      SizedBox(width: 12),
+                                      Text(
+                                        'Continue with Google',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.security,
+                              size: 12,
+                              color: Colors.grey[400],
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Secure admin access only',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.grey[400],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -745,57 +643,73 @@ class CustomerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
-    final user = auth.user;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ween Customer Portal'),
+        title: const Text('Customer Portal'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: auth.signOut,
-          ),
+          IconButton(icon: const Icon(Icons.logout), onPressed: auth.signOut),
         ],
       ),
       body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CircleAvatar(
-                radius: 48,
-                backgroundColor: C.bgLight,
-                backgroundImage: user?.photoURL != null
-                    ? NetworkImage(user!.photoURL!)
-                    : null,
-                child: user?.photoURL == null
-                    ? const Icon(Icons.person, size: 48, color: C.green1)
-                    : null,
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primaryDarkBlue.withOpacity(0.3),
+                      blurRadius: 20,
+                    ),
+                  ],
+                ),
+                child: CircleAvatar(
+                  radius: 55,
+                  backgroundColor: AppColors.lightBlue,
+                  child: const Icon(
+                    Icons.person,
+                    size: 48,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               Text(
-                'Hi, ${user?.displayName?.split(' ').first ?? "there"}!',
+                'Hi ${auth.user?.displayName?.split(' ').first ?? "there"}!',
                 style: const TextStyle(
-                  fontSize: 22,
+                  fontSize: 26,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Text(
-                user?.email ?? '',
-                style: TextStyle(color: Colors.grey[500], fontSize: 14),
+                auth.user?.email ?? '',
+                style: TextStyle(fontSize: 13, color: Colors.grey[500]),
               ),
               const SizedBox(height: 32),
               Container(
                 padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: C.coral.withOpacity(0.3)),
+                  color: dark ? Colors.grey[850] : Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 20,
+                    ),
+                  ],
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.shield_outlined, size: 56, color: C.coral),
+                    const Icon(
+                      Icons.security,
+                      size: 60,
+                      color: AppColors.redLogo,
+                    ),
                     const SizedBox(height: 16),
                     const Text(
                       'Access Restricted',
@@ -804,25 +718,22 @@ class CustomerPage extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Text(
-                      'You are not authorised to access the Admin Dashboard.\nPlease contact your administrator.',
+                      'You are not authorized to access the Admin Dashboard.\nPlease contact your administrator.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[500],
-                        height: 1.5,
-                      ),
+                      style: TextStyle(fontSize: 13, color: Colors.grey[500]),
                     ),
                     const SizedBox(height: 24),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         onPressed: auth.signOut,
-                        icon: const Icon(Icons.logout_rounded, size: 18),
+                        icon: const Icon(Icons.logout, size: 18),
                         label: const Text('Sign Out'),
                         style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          backgroundColor: AppColors.redLogo,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                       ),
                     ),
@@ -838,7 +749,7 @@ class CustomerPage extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// MAIN ADMIN SCREEN (bottom nav shell)
+// MAIN ADMIN SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class MainAdminScreen extends StatefulWidget {
   const MainAdminScreen({super.key});
@@ -848,14 +759,20 @@ class MainAdminScreen extends StatefulWidget {
 
 class _MainAdminScreenState extends State<MainAdminScreen> {
   int _idx = 0;
-  static const _screens = [
-    DashboardScreen(),
-    ProductsScreen(),
-    OrdersScreen(),
-    UsersScreen(),
-    FeedbacksScreen(),
-    ProfileScreen(),
-  ];
+  late List<Widget> _screens;
+
+  @override
+  void initState() {
+    super.initState();
+    _screens = [
+      const DashboardScreen(),
+      const ProductsScreen(),
+      const OrdersScreen(),
+      const UsersScreen(),
+      const FeedbacksScreen(),
+      const ProfileScreen(),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -864,10 +781,10 @@ class _MainAdminScreenState extends State<MainAdminScreen> {
       body: _screens[_idx],
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: dark ? C.surfDark : Colors.white,
+          color: dark ? const Color(0xFF1A1A2E) : Colors.white,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.07),
+              color: Colors.black.withOpacity(0.05),
               blurRadius: 16,
               offset: const Offset(0, -3),
             ),
@@ -879,33 +796,39 @@ class _MainAdminScreenState extends State<MainAdminScreen> {
           type: BottomNavigationBarType.fixed,
           elevation: 0,
           backgroundColor: Colors.transparent,
-          selectedItemColor: C.green2,
-          unselectedItemColor: Colors.grey,
+          selectedItemColor: AppColors.yellowHighlight,
+          unselectedItemColor: dark ? Colors.white54 : AppColors.greyText,
           selectedFontSize: 11,
           unselectedFontSize: 11,
           items: const [
             BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_rounded),
-              label: 'Dashboard',
+              icon: Icon(Icons.dashboard_outlined),
+              activeIcon: Icon(Icons.dashboard),
+              label: 'Home',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2_rounded),
+              icon: Icon(Icons.inventory_2_outlined),
+              activeIcon: Icon(Icons.inventory_2),
               label: 'Products',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.receipt_long_rounded),
+              icon: Icon(Icons.receipt_long_outlined),
+              activeIcon: Icon(Icons.receipt_long),
               label: 'Orders',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.people_alt_rounded),
+              icon: Icon(Icons.people_outline),
+              activeIcon: Icon(Icons.people),
               label: 'Users',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.chat_bubble_outline_rounded),
+              icon: Icon(Icons.feedback_outlined),
+              activeIcon: Icon(Icons.feedback),
               label: 'Feedback',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.person_rounded),
+              icon: Icon(Icons.person_outline),
+              activeIcon: Icon(Icons.person),
               label: 'Profile',
             ),
           ],
@@ -916,7 +839,7 @@ class _MainAdminScreenState extends State<MainAdminScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// DASHBOARD
+// DASHBOARD SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -926,55 +849,53 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final _fs = FirebaseFirestore.instance;
-  int _orders = 0, _products = 0, _users = 0;
+  int _orders = 0, _products = 0, _users = 0, _feedbacks = 0;
   double _revenue = 0;
-  bool _statLoading = true;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadData();
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() => _statLoading = true);
+  Future<void> _loadData() async {
+    setState(() => _loading = true);
     try {
       final orders = await _fs.collection('orders').get();
       final products = await _fs.collection('products').get();
       final users = await _fs.collection('users').get();
+      final feedbacks = await _fs.collection('feedbacks').get();
       double rev = 0;
       for (final doc in orders.docs) {
-        final d = _safeMap(doc.data());
-        if (d['paymentStatus'] == 'verified') {
-          rev += _toDouble(d['totalAmount']);
-        }
+        final data = safeMap(doc.data());
+        if (data['paymentStatus'] == 'verified')
+          rev += toDouble(data['totalAmount']);
       }
-      if (mounted)
-        setState(() {
-          _orders = orders.size;
-          _products = products.size;
-          _users = users.size;
-          _revenue = rev;
-          _statLoading = false;
-        });
+      setState(() {
+        _orders = orders.size;
+        _products = products.size;
+        _users = users.size;
+        _feedbacks = feedbacks.size;
+        _revenue = rev;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted) setState(() => _statLoading = false);
+      setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProvider>(context);
-    final user = auth.user;
     final dark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dashboard'),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _load),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
           PopupMenuButton<ThemeMode>(
-            icon: const Icon(Icons.brightness_6_rounded),
+            icon: const Icon(Icons.brightness_6),
             onSelected: (m) => Provider.of<ThemeProvider>(
               context,
               listen: false,
@@ -991,40 +912,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
-        color: C.green2,
+        onRefresh: _loadData,
+        color: AppColors.secondaryBlue,
         child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Welcome banner
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: C.grad,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                    colors: AppColors.primaryGradient,
                   ),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                 ),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Colors.white.withOpacity(0.2),
-                      backgroundImage: user?.photoURL != null
-                          ? NetworkImage(user!.photoURL!)
-                          : null,
-                      child: user?.photoURL == null
-                          ? const Icon(
-                              Icons.person,
-                              size: 28,
-                              color: Colors.white,
-                            )
-                          : null,
+                    Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.3),
+                          width: 2,
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 28,
+                        backgroundColor: Colors.white24,
+                        child: const Icon(
+                          Icons.admin_panel_settings,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -1035,13 +956,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             'Welcome back,',
                             style: TextStyle(
                               color: Colors.white.withOpacity(0.8),
-                              fontSize: 13,
+                              fontSize: 12,
                             ),
                           ),
                           Text(
-                            user?.displayName?.split(' ').first ?? 'Admin',
+                            auth.user?.displayName?.split(' ').first ?? 'Admin',
                             style: const TextStyle(
-                              fontSize: 20,
+                              fontSize: 18,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
@@ -1055,11 +976,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.4),
-                        ),
+                        color: Colors.white.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(30),
                       ),
                       child: const Text(
                         'ADMIN',
@@ -1067,7 +985,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 11,
-                          letterSpacing: 1,
                         ),
                       ),
                     ),
@@ -1075,73 +992,75 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-
-              // ── KPI
-              _secLabel('Overview'),
-              const SizedBox(height: 12),
-              _statLoading
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: CircularProgressIndicator(color: C.green2),
-                      ),
-                    )
-                  : GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.3,
-                      children: [
-                        _kpi(
-                          'Orders',
-                          '$_orders',
-                          Icons.receipt_long_rounded,
-                          C.green2,
-                        ),
-                        _kpi(
-                          'Products',
-                          '$_products',
-                          Icons.inventory_2_rounded,
-                          C.gold,
-                        ),
-                        _kpi(
-                          'Users',
-                          '$_users',
-                          Icons.people_alt_rounded,
-                          const Color(0xFF0288D1),
-                        ),
-                        _kpi(
-                          'Revenue',
-                          '₹${NumberFormat('#,###').format(_revenue)}',
-                          Icons.currency_rupee_rounded,
-                          C.coral,
-                        ),
-                      ],
+              const Text(
+                'Overview',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 14),
+              if (_loading)
+                const Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.secondaryBlue,
+                  ),
+                )
+              else
+                GridView.count(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 1.4,
+                  children: [
+                    _kpiCard(
+                      'Orders',
+                      '$_orders',
+                      Icons.receipt_long,
+                      AppColors.secondaryBlue,
                     ),
+                    _kpiCard(
+                      'Products',
+                      '$_products',
+                      Icons.inventory,
+                      AppColors.yellowHighlight,
+                    ),
+                    _kpiCard(
+                      'Customers',
+                      '$_users',
+                      Icons.people,
+                      AppColors.lightBlue,
+                    ),
+                    _kpiCard(
+                      'Revenue',
+                      '₹${NumberFormat('#,###').format(_revenue)}',
+                      Icons.currency_rupee,
+                      AppColors.primaryDarkBlue,
+                    ),
+                  ],
+                ),
               const SizedBox(height: 24),
-
-              // ── Quick actions
-              _secLabel('Quick Actions'),
-              const SizedBox(height: 12),
+              const Text(
+                'Quick Actions',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
-                    child: _qa(
+                    child: _quickAction(
                       'Add Product',
-                      Icons.add_box_rounded,
-                      C.gold,
-                      context,
+                      Icons.add_box,
+                      AppColors.yellowHighlight,
+                      () => _navigateTo(const ProductsScreen()),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _qa(
+                    child: _quickAction(
                       'View Orders',
-                      Icons.receipt_rounded,
-                      C.green2,
-                      context,
+                      Icons.receipt,
+                      AppColors.secondaryBlue,
+                      () => _navigateTo(const OrdersScreen()),
                     ),
                   ),
                 ],
@@ -1150,25 +1069,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: _qa(
+                    child: _quickAction(
                       'Manage Users',
-                      Icons.manage_accounts_rounded,
-                      const Color(0xFF0288D1),
-                      context,
+                      Icons.people,
+                      AppColors.lightBlue,
+                      () => _navigateTo(const UsersScreen()),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _qa(
-                      'Feedbacks',
-                      Icons.chat_bubble_outline_rounded,
-                      C.coral,
-                      context,
+                    child: _quickAction(
+                      'Feedback',
+                      Icons.feedback,
+                      AppColors.oliveGreen,
+                      () => _navigateTo(const FeedbacksScreen()),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
             ],
           ),
         ),
@@ -1176,138 +1095,92 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _secLabel(String t) => Text(
-    t,
-    style: const TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 0.2,
-    ),
-  );
-
-  Widget _kpi(String title, String value, IconData icon, Color col) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [col.withOpacity(0.85), col],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: col.withOpacity(0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 20, color: Colors.white),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                ),
-              ),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withOpacity(0.85),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _qa(String title, IconData icon, Color col, BuildContext ctx) {
-    final dark = Theme.of(ctx).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: () {
-        Widget s;
-        switch (title) {
-          case 'Add Product':
-            s = const ProductsScreen();
-            break;
-          case 'View Orders':
-            s = const OrdersScreen();
-            break;
-          case 'Manage Users':
-            s = const UsersScreen();
-            break;
-          default:
-            s = const FeedbacksScreen();
-        }
-        Navigator.push(ctx, MaterialPageRoute(builder: (_) => s));
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+  Widget _kpiCard(String title, String value, IconData icon, Color color) =>
+      Container(
         decoration: BoxDecoration(
-          color: dark ? C.surfDark : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: col.withOpacity(0.2)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          gradient: LinearGradient(colors: [color.withOpacity(0.9), color]),
+          borderRadius: BorderRadius.circular(18),
         ),
-        child: Row(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: col.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(10),
+                color: Colors.white.withOpacity(0.25),
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, size: 18, color: col),
+              child: Icon(icon, size: 18, color: Colors.white),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-            ),
-            Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 12,
-              color: Colors.grey[400],
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white.withOpacity(0.9),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
+      );
+
+  Widget _quickAction(
+    String title,
+    IconData icon,
+    Color color,
+    VoidCallback onTap,
+  ) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.2)),
       ),
-    );
-  }
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Icon(Icons.arrow_forward_ios, size: 12, color: Colors.grey[400]),
+        ],
+      ),
+    ),
+  );
+
+  void _navigateTo(Widget screen) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// PRODUCTS
+// PRODUCTS SCREEN (with Stock Update)
 // ══════════════════════════════════════════════════════════════════════════════
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -1320,103 +1193,234 @@ class _ProductsScreenState extends State<ProductsScreen> {
   final _name = TextEditingController();
   final _price = TextEditingController();
   final _stock = TextEditingController();
-  final _cat = TextEditingController();
-  final _desc = TextEditingController();
+  final _category = TextEditingController();
+  final _description = TextEditingController();
+  String? _base64Image;
+  bool _isUploading = false;
+  final ImagePicker _picker = ImagePicker();
 
-  @override
-  void dispose() {
-    _name.dispose();
-    _price.dispose();
-    _stock.dispose();
-    _cat.dispose();
-    _desc.dispose();
-    super.dispose();
+  Future<void> _pickImage() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 50,
+    );
+    if (picked != null) {
+      setState(() => _isUploading = true);
+      final bytes = await picked.readAsBytes();
+      setState(() {
+        _base64Image = base64Encode(bytes);
+        _isUploading = false;
+      });
+    }
   }
 
-  void _showAdd() {
+  void _showAddProductDialog() {
     _name.clear();
     _price.clear();
     _stock.clear();
-    _cat.clear();
-    _desc.clear();
+    _category.clear();
+    _description.clear();
+    _base64Image = null;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Add Product',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        content: SizedBox(
-          width: 350,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _field(_name, 'Product Name', Icons.inventory_2_outlined),
-                const SizedBox(height: 12),
-                _field(
-                  _price,
-                  'Price (₹)',
-                  Icons.currency_rupee_rounded,
-                  t: TextInputType.number,
-                ),
-                const SizedBox(height: 12),
-                _field(
-                  _stock,
-                  'Stock',
-                  Icons.numbers_rounded,
-                  t: TextInputType.number,
-                ),
-                const SizedBox(height: 12),
-                _field(_cat, 'Category', Icons.category_outlined),
-                const SizedBox(height: 12),
-                _field(_desc, 'Description', Icons.notes_rounded, lines: 2),
-              ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text(
+            'Add Product',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: () async {
+                      await _pickImage();
+                      setStateDialog(() {});
+                    },
+                    child: Container(
+                      height: 120,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: AppColors.whiteBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.lightBlue),
+                      ),
+                      child: _base64Image != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Image.memory(
+                                base64Decode(_base64Image!),
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _isUploading
+                                      ? Icons.hourglass_empty
+                                      : Icons.add_photo_alternate,
+                                  size: 40,
+                                  color: AppColors.primaryDarkBlue,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _isUploading
+                                      ? 'Uploading...'
+                                      : 'Tap to add image',
+                                  style: TextStyle(
+                                    color: AppColors.primaryDarkBlue,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      labelText: 'Product Name',
+                      prefixIcon: Icon(Icons.inventory),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _price,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Price',
+                            prefixIcon: Icon(Icons.currency_rupee),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _stock,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Stock',
+                            prefixIcon: Icon(Icons.numbers),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _category,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                      prefixIcon: Icon(Icons.category),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _description,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      prefixIcon: Icon(Icons.notes),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (_name.text.trim().isEmpty) {
+                  showToast(
+                    ctx,
+                    'Enter product name',
+                    color: AppColors.redLogo,
+                  );
+                  return;
+                }
+                await _fs.collection('products').add({
+                  'name': _name.text.trim(),
+                  'price': double.tryParse(_price.text) ?? 0,
+                  'stock': int.tryParse(_stock.text) ?? 0,
+                  'category': _category.text.trim(),
+                  'description': _description.text.trim(),
+                  'imageBase64': _base64Image,
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted)
+                  showToast(
+                    context,
+                    'Product added!',
+                    color: AppColors.oliveGreen,
+                  );
+              },
+              child: const Text('Add'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (_name.text.trim().isEmpty) return;
-              await _fs.collection('products').add({
-                'name': _name.text.trim(),
-                'price': double.tryParse(_price.text) ?? 0.0,
-                'stock': int.tryParse(_stock.text) ?? 0,
-                'category': _cat.text.trim(),
-                'description': _desc.text.trim(),
-                'createdAt': FieldValue.serverTimestamp(),
-              });
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) _toast(context, 'Product added!');
-            },
-            child: const Text('Add Product'),
-          ),
-        ],
       ),
     );
   }
 
-  Widget _field(
-    TextEditingController c,
-    String label,
-    IconData icon, {
-    TextInputType t = TextInputType.text,
-    int lines = 1,
-  }) => TextField(
-    controller: c,
-    keyboardType: t,
-    maxLines: lines,
-    decoration: InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon, size: 20),
-    ),
-  );
+  void _updateStock(String docId, int currentStock, int change) async {
+    int newStock = currentStock + change;
+    if (newStock < 0) {
+      showToast(context, 'Stock cannot be negative!', color: AppColors.redLogo);
+      return;
+    }
+    await _fs.collection('products').doc(docId).update({'stock': newStock});
+    if (mounted)
+      showToast(
+        context,
+        change > 0 ? 'Stock +$change' : 'Stock ${change}',
+        color: AppColors.oliveGreen,
+      );
+  }
+
+  Future<void> _deleteProduct(String docId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Product'),
+        content: const Text('Are you sure?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Yes',
+              style: TextStyle(color: AppColors.redLogo),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await _fs.collection('products').doc(docId).delete();
+      if (mounted)
+        showToast(context, 'Product deleted', color: AppColors.redLogo);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1429,93 +1433,211 @@ class _ProductsScreenState extends State<ProductsScreen> {
             .orderBy('createdAt', descending: true)
             .snapshots(),
         builder: (ctx, snap) {
-          if (!snap.hasData) {
+          if (!snap.hasData)
             return const Center(
-              child: CircularProgressIndicator(color: C.green2),
+              child: CircularProgressIndicator(color: AppColors.secondaryBlue),
             );
-          }
           final docs = snap.data!.docs;
           if (docs.isEmpty)
-            return _emptyState(
-              Icons.inventory_2_outlined,
-              'No products yet',
-              'Tap + to add your first product',
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.inventory,
+                    size: 64,
+                    color: dark ? Colors.grey[600] : Colors.grey[300],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No products',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: dark ? Colors.white70 : AppColors.darkText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tap + to add your first product',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: dark ? Colors.grey[500] : AppColors.greyText,
+                    ),
+                  ),
+                ],
+              ),
             );
-
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             itemBuilder: (_, i) {
-              final d = _safeMap(docs[i].data());
-              final name = d['name']?.toString() ?? 'Product';
+              final data = safeMap(docs[i].data());
+              final docId = docs[i].id;
+              final name = data['name']?.toString() ?? 'Product';
+              final price = toDouble(data['price']);
+              final stock = toInt(data['stock']);
+              final category = data['category']?.toString() ?? '';
+              final imageBase64 = data['imageBase64']?.toString();
+              final lowStock = stock < 10;
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: dark ? C.surfDark : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  color: dark ? const Color(0xFF1E1E2E) : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: Row(
+                child: Column(
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: C.grad),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Center(
-                        child: Text(
-                          name.isNotEmpty ? name[0].toUpperCase() : 'P',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
                         children: [
-                          Text(
-                            name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: imageBase64 != null && imageBase64.isNotEmpty
+                                ? Image.memory(
+                                    base64Decode(imageBase64),
+                                    width: 60,
+                                    height: 60,
+                                    fit: BoxFit.cover,
+                                  )
+                                : Container(
+                                    width: 60,
+                                    height: 60,
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: AppColors.primaryGradient,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        name[0].toUpperCase(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    _chip(
+                                      '₹${price.toStringAsFixed(0)}',
+                                      AppColors.secondaryBlue,
+                                    ),
+                                    _chip(
+                                      'Stock: $stock',
+                                      lowStock
+                                          ? AppColors.redLogo
+                                          : AppColors.oliveGreen,
+                                    ),
+                                    if (category.isNotEmpty)
+                                      _chip(category, AppColors.lightBlue),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
+                          Column(
                             children: [
-                              _chip(
-                                '₹${_toDouble(d['price']).toStringAsFixed(0)}',
-                                C.green2,
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: AppColors.redLogo,
+                                  size: 20,
+                                ),
+                                onPressed: () => _deleteProduct(docId),
                               ),
-                              _chip('Stock: ${_toInt(d['stock'])}', C.gold),
-                              if ((d['category']?.toString() ?? '').isNotEmpty)
-                                _chip(d['category'].toString(), Colors.grey),
                             ],
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: C.coral,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      onPressed: () => docs[i].reference.delete(),
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? const Color(0xFF2A2A3A)
+                            : AppColors.whiteBg,
+                        borderRadius: const BorderRadius.only(
+                          bottomLeft: Radius.circular(20),
+                          bottomRight: Radius.circular(20),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Update Stock',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                  color: AppColors.redLogo,
+                                ),
+                                iconSize: 24,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () => _updateStock(docId, stock, -1),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: dark ? Colors.grey[800] : Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  '$stock',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.add_circle_outline,
+                                  color: AppColors.oliveGreen,
+                                ),
+                                iconSize: 24,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () => _updateStock(docId, stock, 1),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1524,38 +1646,52 @@ class _ProductsScreenState extends State<ProductsScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAdd,
-        backgroundColor: C.green1,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Add Product'),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _showAddProductDialog,
+        backgroundColor: AppColors.primaryDarkBlue,
+        child: const Icon(Icons.add),
       ),
     );
   }
 
-  Widget _chip(String label, Color col) => Container(
+  Widget _chip(String label, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: col.withOpacity(0.12),
-      borderRadius: BorderRadius.circular(8),
+      color: color.withOpacity(0.12),
+      borderRadius: BorderRadius.circular(10),
     ),
     child: Text(
       label,
-      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: col),
+      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
     ),
   );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ORDERS
+// ORDERS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class OrdersScreen extends StatelessWidget {
   const OrdersScreen({super.key});
 
+  Future<void> _updateOrderStatus(
+    DocumentReference ref,
+    String newStatus,
+    BuildContext ctx,
+  ) async {
+    await ref.update({'status': newStatus});
+    if (ctx.mounted) showToast(ctx, 'Status → ${newStatus.toUpperCase()}');
+  }
+
+  Future<void> _verifyPayment(DocumentReference ref, BuildContext ctx) async {
+    await ref.update({'paymentStatus': 'verified'});
+    if (ctx.mounted)
+      showToast(ctx, 'Payment verified!', color: AppColors.oliveGreen);
+  }
+
   @override
   Widget build(BuildContext context) {
     final fs = FirebaseFirestore.instance;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(title: const Text('Orders')),
       body: StreamBuilder<QuerySnapshot>(
@@ -1564,137 +1700,136 @@ class OrdersScreen extends StatelessWidget {
             .orderBy('orderDate', descending: true)
             .snapshots(),
         builder: (ctx, snap) {
-          if (!snap.hasData) {
+          if (!snap.hasData)
             return const Center(
-              child: CircularProgressIndicator(color: C.green2),
+              child: CircularProgressIndicator(color: AppColors.secondaryBlue),
             );
-          }
           final docs = snap.data!.docs;
           if (docs.isEmpty)
-            return _emptyState(
-              Icons.receipt_long_outlined,
-              'No orders yet',
-              'Orders will appear here once placed',
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.receipt_long,
+                    size: 64,
+                    color: dark ? Colors.grey[600] : Colors.grey[300],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No orders',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: dark ? Colors.white70 : AppColors.darkText,
+                    ),
+                  ),
+                ],
+              ),
             );
-
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             itemBuilder: (_, i) {
-              final d = _safeMap(docs[i].data());
-              final status = d['status']?.toString() ?? 'pending';
-              final total = _toDouble(d['totalAmount']);
-              final items = d['items'] as List? ?? [];
-              final oid = docs[i].id;
-              final short = oid.length > 8 ? oid.substring(0, 8) : oid;
-              final col = C.status(status);
-              final dark = Theme.of(ctx).brightness == Brightness.dark;
-
+              final data = safeMap(docs[i].data());
+              final status = data['status']?.toString() ?? 'pending';
+              final paymentStatus =
+                  data['paymentStatus']?.toString() ?? 'pending';
+              final total = toDouble(data['totalAmount']);
+              final items = data['items'] as List? ?? [];
+              final orderId = docs[i].id;
+              final shortId = orderId.length > 8
+                  ? orderId.substring(0, 8)
+                  : orderId;
+              final statusColor = AppColors.statusColor(status);
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: dark ? C.surfDark : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  color: dark ? const Color(0xFF1E1E2E) : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Theme(
                   data: Theme.of(
                     ctx,
                   ).copyWith(dividerColor: Colors.transparent),
                   child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
                     leading: Container(
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: col.withOpacity(0.12),
+                        color: statusColor.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(C.statusIcon(status), color: col, size: 20),
+                      child: Icon(
+                        AppColors.statusIcon(status),
+                        color: statusColor,
+                        size: 20,
+                      ),
                     ),
                     title: Text(
-                      'Order #$short',
+                      '#$shortId',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                       ),
                     ),
                     subtitle: Text(
-                      '₹${total.toStringAsFixed(2)}  ·  '
-                      '${items.length} item${items.length != 1 ? "s" : ""}',
-                      style: const TextStyle(fontSize: 12),
+                      '₹${total.toStringAsFixed(2)} · ${items.length} items',
+                      style: const TextStyle(fontSize: 11),
                     ),
                     trailing: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                        horizontal: 8,
+                        vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: col.withOpacity(0.12),
+                        color: statusColor.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
                         status.toUpperCase(),
                         style: TextStyle(
-                          color: col,
+                          color: statusColor,
                           fontWeight: FontWeight.bold,
-                          fontSize: 10,
-                          letterSpacing: 0.5,
+                          fontSize: 9,
                         ),
                       ),
                     ),
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                         child: Column(
                           children: [
-                            // Customer
-                            _oSec(
-                              Icons.person_outline_rounded,
+                            _section(
+                              Icons.person_outline,
                               'Customer',
-                              Colors.blue,
+                              AppColors.primaryDarkBlue,
                               FutureBuilder<DocumentSnapshot>(
                                 future: fs
                                     .collection('users')
-                                    .doc(d['userId']?.toString())
+                                    .doc(data['userId']?.toString())
                                     .get(),
-                                builder: (_, us) {
-                                  if (!us.hasData)
-                                    return const Text(
-                                      'Loading...',
-                                      style: TextStyle(fontSize: 13),
-                                    );
-                                  if (!(us.data?.exists ?? false)) {
-                                    return const Text(
-                                      'User not found',
-                                      style: TextStyle(fontSize: 13),
-                                    );
-                                  }
-                                  final u = _safeMap(us.data!.data());
+                                builder: (_, userSnap) {
+                                  if (!userSnap.hasData)
+                                    return const Text('Loading...');
+                                  final userData = safeMap(
+                                    userSnap.data?.data(),
+                                  );
                                   return Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      _ir(
+                                      _infoRow(
                                         'Name',
-                                        u['name']?.toString() ?? 'N/A',
+                                        userData['name']?.toString() ?? 'N/A',
                                       ),
-                                      _ir(
+                                      _infoRow(
                                         'Email',
-                                        u['email']?.toString() ?? 'N/A',
+                                        userData['email']?.toString() ?? 'N/A',
                                       ),
-                                      _ir(
+                                      _infoRow(
                                         'Phone',
-                                        u['phone']?.toString() ?? 'N/A',
+                                        userData['phone']?.toString() ?? 'N/A',
                                       ),
                                     ],
                                   );
@@ -1702,74 +1837,64 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // Address
-                            _oSec(
-                              Icons.location_on_outlined,
-                              'Delivery Address',
-                              Colors.green,
+                            _section(
+                              Icons.location_on,
+                              'Address',
+                              AppColors.oliveGreen,
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _safeMap(
-                                          d['deliveryAddress'],
+                                    safeMap(
+                                          data['deliveryAddress'],
                                         )['street']?.toString() ??
                                         'No address',
-                                    style: const TextStyle(fontSize: 13),
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                                   Text(
-                                    '${_safeMap(d['deliveryAddress'])['city'] ?? ''}, '
-                                    '${_safeMap(d['deliveryAddress'])['state'] ?? ''}',
-                                    style: const TextStyle(fontSize: 13),
+                                    '${safeMap(data['deliveryAddress'])['city'] ?? ''}, ${safeMap(data['deliveryAddress'])['state'] ?? ''}',
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                                 ],
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // Payment
-                            _oSec(
-                              Icons.payment_rounded,
+                            _section(
+                              Icons.payment,
                               'Payment',
-                              C.gold,
+                              AppColors.yellowHighlight,
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _ir(
+                                  _infoRow(
                                     'Method',
-                                    d['paymentMethod']?.toString() ?? 'N/A',
+                                    data['paymentMethod']
+                                            ?.toString()
+                                            ?.toUpperCase() ??
+                                        'N/A',
                                   ),
-                                  _ir(
+                                  _infoRow(
                                     'Status',
-                                    d['paymentStatus']?.toString() ?? 'N/A',
+                                    paymentStatus.toUpperCase(),
                                   ),
-                                  if (d['paymentStatus'] != 'verified') ...[
+                                  if (paymentStatus != 'verified') ...[
                                     const SizedBox(height: 10),
                                     SizedBox(
                                       width: double.infinity,
                                       child: ElevatedButton.icon(
-                                        onPressed: () async {
-                                          await docs[i].reference.update({
-                                            'paymentStatus': 'verified',
-                                          });
-                                          if (ctx.mounted)
-                                            _toast(ctx, 'Payment verified!');
-                                        },
+                                        onPressed: () => _verifyPayment(
+                                          docs[i].reference,
+                                          ctx,
+                                        ),
                                         icon: const Icon(
-                                          Icons.verified_rounded,
-                                          size: 18,
+                                          Icons.verified,
+                                          size: 16,
                                         ),
                                         label: const Text('Verify Payment'),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.green,
+                                          backgroundColor: AppColors.oliveGreen,
                                           padding: const EdgeInsets.symmetric(
-                                            vertical: 10,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
+                                            vertical: 8,
                                           ),
                                         ),
                                       ),
@@ -1779,24 +1904,19 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // Status update
-                            _oSec(
-                              Icons.update_rounded,
+                            _section(
+                              Icons.update,
                               'Update Status',
-                              C.green2,
+                              AppColors.secondaryBlue,
                               DropdownButtonFormField<String>(
                                 value: status,
                                 decoration: InputDecoration(
                                   contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
+                                    horizontal: 12,
+                                    vertical: 8,
                                   ),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: Colors.grey[300]!,
-                                    ),
                                   ),
                                 ),
                                 items:
@@ -1813,21 +1933,17 @@ class OrdersScreen extends StatelessWidget {
                                             value: s,
                                             child: Text(
                                               s.toUpperCase(),
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                              ),
+                                              style: TextStyle(fontSize: 12),
                                             ),
                                           ),
                                         )
                                         .toList(),
-                                onChanged: (ns) async {
-                                  await docs[i].reference.update({
-                                    'status': ns,
-                                  });
-                                  if (ctx.mounted)
-                                    _toast(
+                                onChanged: (newStatus) async {
+                                  if (newStatus != null)
+                                    await _updateOrderStatus(
+                                      docs[i].reference,
+                                      newStatus,
                                       ctx,
-                                      'Status → ${ns?.toUpperCase()}',
                                     );
                                 },
                               ),
@@ -1846,53 +1962,53 @@ class OrdersScreen extends StatelessWidget {
     );
   }
 
-  Widget _oSec(IconData icon, String title, Color col, Widget child) =>
+  Widget _section(IconData icon, String title, Color color, Widget child) =>
       Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: col.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: col.withOpacity(0.15)),
+          color: color.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.15)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(icon, size: 16, color: col),
+                Icon(icon, size: 16, color: color),
                 const SizedBox(width: 6),
                 Text(
                   title,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
-                    color: col,
+                    color: color,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             child,
           ],
         ),
       );
 
-  Widget _ir(String label, String value) => Padding(
+  Widget _infoRow(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
     child: Row(
       children: [
         Text(
           '$label: ',
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
         ),
-        Expanded(child: Text(value, style: const TextStyle(fontSize: 13))),
+        Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
       ],
     ),
   );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// USERS
+// USERS SCREEN (Fixed - uses stream for real-time updates)
 // ══════════════════════════════════════════════════════════════════════════════
 class UsersScreen extends StatelessWidget {
   const UsersScreen({super.key});
@@ -1905,57 +2021,90 @@ class UsersScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot>(
         stream: fs.collection('users').snapshots(),
         builder: (_, snap) {
-          if (!snap.hasData) {
+          if (snap.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(color: C.green2),
+              child: CircularProgressIndicator(color: AppColors.secondaryBlue),
+            );
+          }
+          if (snap.hasError) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 48,
+                    color: AppColors.redLogo,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Error loading users',
+                    style: TextStyle(
+                      color: dark ? Colors.white70 : AppColors.darkText,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          if (!snap.hasData || snap.data!.docs.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.people,
+                    size: 64,
+                    color: dark ? Colors.grey[600] : Colors.grey[300],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No users found',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: dark ? Colors.white70 : AppColors.darkText,
+                    ),
+                  ),
+                ],
+              ),
             );
           }
           final docs = snap.data!.docs;
-          if (docs.isEmpty)
-            return _emptyState(
-              Icons.people_outline,
-              'No users',
-              'User list is empty',
-            );
-
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             itemBuilder: (_, i) {
-              final d = _safeMap(docs[i].data());
-              final isAdmin = d['isAdmin'] as bool? ?? false;
-              final name = d['name']?.toString() ?? 'User';
-              final email = d['email']?.toString() ?? '';
-              final photo = d['photoUrl']?.toString() ?? '';
-
+              final data = safeMap(docs[i].data());
+              final isAdmin = data['isAdmin'] as bool? ?? false;
+              final name = data['name']?.toString() ?? 'User';
+              final email = data['email']?.toString() ?? '';
+              final photoUrl = data['photoUrl']?.toString() ?? '';
+              final lastLogin = data['lastLogin'] as Timestamp?;
               return Container(
-                margin: const EdgeInsets.only(bottom: 12),
+                margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: dark ? C.surfDark : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  color: dark ? const Color(0xFF1E1E2E) : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
                   children: [
                     CircleAvatar(
-                      radius: 24,
-                      backgroundColor: isAdmin ? C.green1 : Colors.grey[300],
-                      backgroundImage: photo.isNotEmpty
-                          ? NetworkImage(photo)
+                      radius: 26,
+                      backgroundColor: isAdmin
+                          ? AppColors.primaryDarkBlue
+                          : Colors.grey[300],
+                      backgroundImage: photoUrl.isNotEmpty
+                          ? NetworkImage(photoUrl)
                           : null,
-                      child: photo.isEmpty
+                      child: photoUrl.isEmpty
                           ? Text(
-                              name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                              name[0].toUpperCase(),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
+                                fontSize: 16,
                               ),
                             )
                           : null,
@@ -1976,10 +2125,18 @@ class UsersScreen extends StatelessWidget {
                           Text(
                             email,
                             style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[500],
+                              fontSize: 11,
+                              color: dark ? Colors.white54 : AppColors.greyText,
                             ),
                           ),
+                          if (lastLogin != null)
+                            Text(
+                              'Last: ${DateFormat('dd MMM').format(lastLogin.toDate())}',
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: dark ? Colors.white38 : Colors.grey[400],
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1990,16 +2147,18 @@ class UsersScreen extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: isAdmin
-                            ? C.green1.withOpacity(0.12)
+                            ? AppColors.primaryDarkBlue.withOpacity(0.12)
                             : Colors.grey.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
                         isAdmin ? 'ADMIN' : 'CUSTOMER',
                         style: TextStyle(
-                          color: isAdmin ? C.green1 : Colors.grey,
+                          color: isAdmin
+                              ? AppColors.primaryDarkBlue
+                              : Colors.grey,
                           fontWeight: FontWeight.bold,
-                          fontSize: 11,
+                          fontSize: 10,
                         ),
                       ),
                     ),
@@ -2015,7 +2174,7 @@ class UsersScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// FEEDBACKS
+// FEEDBACKS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class FeedbacksScreen extends StatelessWidget {
   const FeedbacksScreen({super.key});
@@ -2031,54 +2190,62 @@ class FeedbacksScreen extends StatelessWidget {
             .orderBy('createdAt', descending: true)
             .snapshots(),
         builder: (_, snap) {
-          if (!snap.hasData) {
+          if (!snap.hasData)
             return const Center(
-              child: CircularProgressIndicator(color: C.green2),
+              child: CircularProgressIndicator(color: AppColors.secondaryBlue),
             );
-          }
           final docs = snap.data!.docs;
           if (docs.isEmpty)
-            return _emptyState(
-              Icons.chat_bubble_outline,
-              'No feedback yet',
-              'Customer feedback will appear here',
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.feedback_outlined,
+                    size: 64,
+                    color: dark ? Colors.grey[600] : Colors.grey[300],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No feedback',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: dark ? Colors.white70 : AppColors.darkText,
+                    ),
+                  ),
+                ],
+              ),
             );
-
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             itemCount: docs.length,
             itemBuilder: (_, i) {
-              final d = _safeMap(docs[i].data());
-              final rating = _toDouble(d['rating']);
-              final comment = d['comment']?.toString() ?? 'No comment';
-
+              final data = safeMap(docs[i].data());
+              final rating = toDouble(data['rating']);
+              final comment = data['comment']?.toString() ?? 'No comment';
+              final createdAt = data['createdAt'] as Timestamp?;
               return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: dark ? C.surfDark : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  color: dark ? const Color(0xFF1E1E2E) : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      width: 42,
-                      height: 42,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: C.gold.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.yellowHighlight.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(
-                        Icons.person_outline_rounded,
-                        color: C.gold,
+                        Icons.person_outline,
+                        color: AppColors.yellowHighlight,
+                        size: 24,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -2090,11 +2257,9 @@ class FeedbacksScreen extends StatelessWidget {
                             children: List.generate(
                               5,
                               (j) => Icon(
-                                j < rating
-                                    ? Icons.star_rounded
-                                    : Icons.star_outline_rounded,
+                                j < rating ? Icons.star : Icons.star_border,
                                 size: 16,
-                                color: C.gold,
+                                color: AppColors.yellowHighlight,
                               ),
                             ),
                           ),
@@ -2103,16 +2268,28 @@ class FeedbacksScreen extends StatelessWidget {
                             comment,
                             style: TextStyle(
                               fontSize: 13,
-                              color: Colors.grey[600],
+                              color: dark ? Colors.white70 : AppColors.darkText,
                             ),
                           ),
+                          if (createdAt != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              DateFormat(
+                                'dd MMM yyyy',
+                              ).format(createdAt.toDate()),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: dark ? Colors.white38 : Colors.grey[400],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                     IconButton(
                       icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: C.coral,
+                        Icons.delete_outline,
+                        color: AppColors.redLogo,
                         size: 20,
                       ),
                       onPressed: () => docs[i].reference.delete(),
@@ -2129,7 +2306,7 @@ class FeedbacksScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// PROFILE
+// PROFILE SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -2137,38 +2314,30 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final fs = FirebaseFirestore.instance;
     final auth = Provider.of<AuthProvider>(context);
-    final user = auth.user;
     final dark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: FutureBuilder<DocumentSnapshot>(
-        future: fs.collection('users').doc(user?.uid).get(),
+        future: fs.collection('users').doc(auth.user?.uid).get(),
         builder: (_, snap) {
-          if (!snap.hasData) {
+          if (!snap.hasData)
             return const Center(
-              child: CircularProgressIndicator(color: C.green2),
+              child: CircularProgressIndicator(color: AppColors.secondaryBlue),
             );
-          }
-          final d = _safeMap(snap.data!.data());
-          final name = d['name']?.toString() ?? user?.displayName ?? 'Admin';
-          final email = d['email']?.toString() ?? user?.email ?? '';
-          final phone = d['phone']?.toString() ?? 'Not provided';
-          final photoUrl = d['photoUrl']?.toString() ?? user?.photoURL ?? '';
-
+          final data = safeMap(snap.data!.data());
+          final name =
+              data['name']?.toString() ?? auth.user?.displayName ?? 'Admin';
+          final email = data['email']?.toString() ?? auth.user?.email ?? '';
+          final photoUrl =
+              data['photoUrl']?.toString() ?? auth.user?.photoURL ?? '';
           return SingleChildScrollView(
             child: Column(
               children: [
-                // Header
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(24, 36, 24, 32),
+                  padding: const EdgeInsets.fromLTRB(20, 32, 20, 28),
                   decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: C.grad,
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
+                    gradient: LinearGradient(colors: AppColors.primaryGradient),
                     borderRadius: BorderRadius.only(
                       bottomLeft: Radius.circular(32),
                       bottomRight: Radius.circular(32),
@@ -2181,7 +2350,7 @@ class ProfileScreen extends StatelessWidget {
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: Colors.white.withOpacity(0.4),
-                            width: 3,
+                            width: 2,
                           ),
                         ),
                         child: CircleAvatar(
@@ -2193,7 +2362,7 @@ class ProfileScreen extends StatelessWidget {
                           child: photoUrl.isEmpty
                               ? const Icon(
                                   Icons.person,
-                                  size: 48,
+                                  size: 44,
                                   color: Colors.white,
                                 )
                               : null,
@@ -2213,47 +2382,44 @@ class ProfileScreen extends StatelessWidget {
                         email,
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.8),
-                          fontSize: 13,
+                          fontSize: 12,
                         ),
                       ),
                       const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
+                          horizontal: 14,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           color: Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.4),
-                          ),
+                          borderRadius: BorderRadius.circular(30),
                         ),
                         child: const Text(
-                          'ADMINISTRATOR',
+                          'ADMIN',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
                             fontSize: 11,
-                            letterSpacing: 1.5,
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-
+                const SizedBox(height: 20),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
                     children: [
-                      _pTile(Icons.phone_rounded, 'Phone Number', phone, dark),
+                      _profileTile(Icons.phone, 'Phone', 'Not provided', dark),
                       const SizedBox(height: 12),
-                      _pTile(
-                        Icons.admin_panel_settings_rounded,
-                        'Access Level',
-                        'Full administrator privileges',
+                      _profileTile(Icons.email, 'Email', email, dark),
+                      const SizedBox(height: 12),
+                      _profileTile(
+                        Icons.admin_panel_settings,
+                        'Role',
+                        'Administrator',
                         dark,
                         trailing: Container(
                           padding: const EdgeInsets.symmetric(
@@ -2261,31 +2427,29 @@ class ProfileScreen extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: C.green2.withOpacity(0.15),
+                            color: AppColors.oliveGreen.withOpacity(0.15),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: const Text(
                             'ACTIVE',
                             style: TextStyle(
-                              color: C.green2,
+                              color: AppColors.oliveGreen,
                               fontWeight: FontWeight.bold,
-                              fontSize: 11,
+                              fontSize: 10,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-
-                      // Sign out tile
+                      const SizedBox(height: 20),
                       GestureDetector(
                         onTap: auth.signOut,
                         child: Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.red.withOpacity(0.05),
-                            borderRadius: BorderRadius.circular(16),
+                            color: AppColors.redLogo.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                              color: Colors.red.withOpacity(0.2),
+                              color: AppColors.redLogo.withOpacity(0.2),
                             ),
                           ),
                           child: Row(
@@ -2293,12 +2457,12 @@ class ProfileScreen extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: Colors.red.withOpacity(0.12),
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: AppColors.redLogo.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Icon(
-                                  Icons.logout_rounded,
-                                  color: Colors.red,
+                                  Icons.logout,
+                                  color: AppColors.redLogo,
                                   size: 20,
                                 ),
                               ),
@@ -2311,29 +2475,30 @@ class ProfileScreen extends StatelessWidget {
                                       'Sign Out',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
-                                        color: Colors.red,
+                                        fontSize: 15,
+                                        color: AppColors.redLogo,
                                       ),
                                     ),
                                     Text(
-                                      'Sign out from your account',
+                                      'Sign out from account',
                                       style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.redAccent,
+                                        fontSize: 11,
+                                        color: AppColors.redLogo,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                               const Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                size: 14,
-                                color: Colors.red,
+                                Icons.arrow_forward_ios,
+                                size: 12,
+                                color: AppColors.redLogo,
                               ),
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
@@ -2345,34 +2510,27 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _pTile(
+  Widget _profileTile(
     IconData icon,
     String title,
-    String sub,
+    String subtitle,
     bool dark, {
     Widget? trailing,
   }) => Container(
-    padding: const EdgeInsets.all(16),
+    padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: dark ? C.surfDark : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.04),
-          blurRadius: 8,
-          offset: const Offset(0, 2),
-        ),
-      ],
+      color: dark ? const Color(0xFF1E1E2E) : Colors.white,
+      borderRadius: BorderRadius.circular(20),
     ),
     child: Row(
       children: [
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: C.green1.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(10),
+            color: AppColors.primaryDarkBlue.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(icon, color: C.green1, size: 20),
+          child: Icon(icon, color: AppColors.primaryDarkBlue, size: 20),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -2382,14 +2540,17 @@ class ProfileScreen extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                sub,
-                style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                subtitle,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: dark ? Colors.white54 : AppColors.greyText,
+                ),
               ),
             ],
           ),
