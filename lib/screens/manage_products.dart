@@ -375,4 +375,166 @@ class _ProductFormState extends State<ProductForm> {
                 decoration: const InputDecoration(labelText: 'Description'),
                 maxLines: 3,
               ),
-              const SizedBox(height:
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _priceController,
+                      decoration: const InputDecoration(labelText: 'Price'),
+                      keyboardType: TextInputType.number,
+                      validator: (v) => v!.isEmpty ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _stockController,
+                      decoration: const InputDecoration(labelText: 'Stock'),
+                      keyboardType: TextInputType.number,
+                      validator: (v) => v!.isEmpty ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _categoryController,
+                decoration: const InputDecoration(labelText: 'Category'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _imageUrlController,
+                decoration: const InputDecoration(labelText: 'Image URL'),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.grey,
+                      ),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _saveProduct,
+                      child: Text(widget.product == null ? 'Add' : 'Update'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _saveProduct() async {
+    if (_formKey.currentState!.validate()) {
+      final product = Product(
+        id: widget.product?.id,
+        name: _nameController.text,
+        description: _descriptionController.text,
+        price: double.parse(_priceController.text),
+        stock: int.parse(_stockController.text),
+        category: _categoryController.text,
+        imageUrl: _imageUrlController.text.isNotEmpty ? _imageUrlController.text : null,
+        isActive: true,
+        createdAt: DateTime.now(),
+      );
+      
+      if (widget.product == null) {
+        await _firestoreService.addProduct(product);
+      } else {
+        await _firestoreService.updateProduct(product);
+      }
+      
+      widget.onSave();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.product == null ? 'Product added' : 'Product updated')),
+      );
+    }
+  }
+}
+
+class ProductSearchDelegate extends SearchDelegate {
+  final FirestoreService _firestoreService;
+
+  ProductSearchDelegate(this._firestoreService);
+
+  @override
+  String get searchFieldLabel => 'Search products...';
+
+  @override
+  List<Widget> buildActions(BuildContext context) {
+    return [
+      IconButton(
+        icon: const Icon(Icons.clear),
+        onPressed: () {
+          query = '';
+        },
+      ),
+    ];
+  }
+
+  @override
+  Widget buildLeading(BuildContext context) {
+    return IconButton(
+      icon: const Icon(Icons.arrow_back),
+      onPressed: () {
+        close(context, null);
+      },
+    );
+  }
+
+  @override
+  Widget buildResults(BuildContext context) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: _firestoreService.searchProducts(query),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        }
+        
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const LoadingWidget();
+        }
+        
+        final products = snapshot.data?.docs ?? [];
+        
+        if (products.isEmpty) {
+          return const Center(child: Text('No products found'));
+        }
+        
+        return ListView.builder(
+          itemCount: products.length,
+          itemBuilder: (context, index) {
+            final product = Product.fromFirestore(products[index]);
+            return ListTile(
+              title: Text(product.name),
+              subtitle: Text('₹${product.price} - Stock: ${product.stock}'),
+              leading: product.imageUrl != null
+                  ? Image.network(product.imageUrl!, width: 50, height: 50)
+                  : const Icon(Icons.image, size: 50),
+              onTap: () {
+                close(context, product);
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget buildSuggestions(BuildContext context) {
+    return buildResults(context);
+  }
+}
