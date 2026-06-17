@@ -28,6 +28,7 @@ dependencies:
   cached_network_image: ^3.4.0
   cupertino_icons: ^1.0.8
   image_picker: ^1.2.2
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

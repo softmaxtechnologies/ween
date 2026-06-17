@@ -8,9 +8,10 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
-// BRAND TOKENS - Modern Blue + Yellow + White Theme (No Overflow)
+// BRAND TOKENS
 // ══════════════════════════════════════════════════════════════════════════════
 class AppColors {
   static const Color primaryDarkBlue = Color(0xFF0E3F7A);
@@ -40,6 +41,8 @@ class AppColors {
         return const Color(0xFF69762D);
       case 'cancelled':
         return const Color(0xFFD7291C);
+      case 'payment_verification':
+        return const Color(0xFFFF8F00);
       default:
         return Colors.grey;
     }
@@ -59,6 +62,8 @@ class AppColors {
         return Icons.done_all_rounded;
       case 'cancelled':
         return Icons.cancel_outlined;
+      case 'payment_verification':
+        return Icons.pending_actions_rounded;
       default:
         return Icons.receipt_long_rounded;
     }
@@ -132,7 +137,7 @@ class MyApp extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// THEME PROVIDER (Fixed for all screens - no overflow)
+// THEME PROVIDER
 // ══════════════════════════════════════════════════════════════════════════════
 class ThemeProvider extends ChangeNotifier {
   ThemeMode _mode = ThemeMode.system;
@@ -251,7 +256,7 @@ class ThemeProvider extends ChangeNotifier {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// AUTH PROVIDER (Fixed: Proper role management)
+// AUTH PROVIDER
 // ══════════════════════════════════════════════════════════════════════════════
 class AuthProvider extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -334,13 +339,12 @@ class AuthProvider extends ChangeNotifier {
       final doc = await docRef.get();
 
       if (!doc.exists) {
-        // First time user - set as customer by default
         await docRef.set({
           'name': user.displayName ?? 'User',
           'email': user.email ?? '',
           'phone': '',
           'photoUrl': user.photoURL ?? '',
-          'isAdmin': false, // Default: customer
+          'isAdmin': false,
           'userType': 'customer',
           'createdAt': FieldValue.serverTimestamp(),
           'lastLogin': FieldValue.serverTimestamp(),
@@ -636,7 +640,7 @@ class LoginScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// CUSTOMER PAGE (non-admin)
+// CUSTOMER PAGE
 // ══════════════════════════════════════════════════════════════════════════════
 class CustomerPage extends StatelessWidget {
   const CustomerPage({super.key});
@@ -667,14 +671,10 @@ class CustomerPage extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: CircleAvatar(
+                child: const CircleAvatar(
                   radius: 55,
                   backgroundColor: AppColors.lightBlue,
-                  child: const Icon(
-                    Icons.person,
-                    size: 48,
-                    color: Colors.white,
-                  ),
+                  child: Icon(Icons.person, size: 48, color: Colors.white),
                 ),
               ),
               const SizedBox(height: 20),
@@ -937,10 +937,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           width: 2,
                         ),
                       ),
-                      child: CircleAvatar(
+                      child: const CircleAvatar(
                         radius: 28,
                         backgroundColor: Colors.white24,
-                        child: const Icon(
+                        child: Icon(
                           Icons.admin_panel_settings,
                           color: Colors.white,
                           size: 28,
@@ -1180,7 +1180,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// PRODUCTS SCREEN (with Stock Update)
+// PRODUCTS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -1274,7 +1274,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                   _isUploading
                                       ? 'Uploading...'
                                       : 'Tap to add image',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     color: AppColors.primaryDarkBlue,
                                     fontSize: 12,
                                   ),
@@ -1388,7 +1388,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     if (mounted)
       showToast(
         context,
-        change > 0 ? 'Stock +$change' : 'Stock ${change}',
+        change > 0 ? 'Stock +$change' : 'Stock $change',
         color: AppColors.oliveGreen,
       );
   }
@@ -1398,17 +1398,17 @@ class _ProductsScreenState extends State<ProductsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Product'),
-        content: const Text('Are you sure?'),
+        content: const Text('Are you sure you want to delete this product?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('No'),
+            child: const Text('Cancel'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text(
-              'Yes',
+              'Delete',
               style: TextStyle(color: AppColors.redLogo),
             ),
           ),
@@ -1668,24 +1668,255 @@ class _ProductsScreenState extends State<ProductsScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ORDERS SCREEN
+// ORDERS SCREEN — FIXED:
+//  1. Shows ordered product details (name, qty, price, total per item)
+//  2. Confirmation dialog before status change
+//  3. Confirmation dialog before payment verification (shows transaction ID for QR)
+//  4. Map button to open delivery location in OpenStreetMap
 // ══════════════════════════════════════════════════════════════════════════════
 class OrdersScreen extends StatelessWidget {
   const OrdersScreen({super.key});
 
-  Future<void> _updateOrderStatus(
+  /// Confirmation dialog before changing order status
+  Future<void> _confirmStatusChange(
     DocumentReference ref,
-    String newStatus,
+    String currentStatus,
     BuildContext ctx,
   ) async {
-    await ref.update({'status': newStatus});
-    if (ctx.mounted) showToast(ctx, 'Status → ${newStatus.toUpperCase()}');
+    String? selectedStatus = currentStatus;
+
+    final confirmed = await showDialog<bool>(
+      context: ctx,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.secondaryBlue.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.update,
+                  color: AppColors.secondaryBlue,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Update Order Status',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Current: ${currentStatus.toUpperCase()}',
+                style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Select new status:',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              ...[
+                'pending',
+                'confirmed',
+                'processing',
+                'shipped',
+                'delivered',
+                'cancelled',
+              ].map(
+                (s) => RadioListTile<String>(
+                  value: s,
+                  groupValue: selectedStatus,
+                  onChanged: (v) => setDialogState(() => selectedStatus = v),
+                  title: Text(
+                    s.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.statusColor(s),
+                    ),
+                  ),
+                  activeColor: AppColors.secondaryBlue,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: selectedStatus == currentStatus
+                  ? null
+                  : () => Navigator.pop(dialogCtx, true),
+              child: const Text('Confirm Change'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true &&
+        selectedStatus != null &&
+        selectedStatus != currentStatus) {
+      await ref.update({'status': selectedStatus});
+      if (ctx.mounted)
+        showToast(ctx, 'Status → ${selectedStatus!.toUpperCase()}');
+    }
   }
 
-  Future<void> _verifyPayment(DocumentReference ref, BuildContext ctx) async {
-    await ref.update({'paymentStatus': 'verified'});
-    if (ctx.mounted)
-      showToast(ctx, 'Payment verified!', color: AppColors.oliveGreen);
+  /// Confirmation dialog before verifying payment — shows transaction ID for QR
+  Future<void> _confirmVerifyPayment(
+    DocumentReference ref,
+    String paymentMethod,
+    String? transactionId,
+    BuildContext ctx,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.oliveGreen.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.verified_user,
+                color: AppColors.oliveGreen,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              'Verify Payment',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Show transaction ID box for QR/online payments
+            if (paymentMethod.toLowerCase() == 'qr' ||
+                paymentMethod.toLowerCase() == 'online' ||
+                paymentMethod.toLowerCase() == 'upi') ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.yellowHighlight.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.yellowHighlight.withOpacity(0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Transaction ID',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.greyText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      (transactionId != null && transactionId.isNotEmpty)
+                          ? transactionId
+                          : 'No transaction ID submitted',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            (transactionId != null && transactionId.isNotEmpty)
+                            ? AppColors.primaryDarkBlue
+                            : AppColors.redLogo,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.secondaryBlue.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: AppColors.secondaryBlue,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      paymentMethod.toLowerCase() == 'cod'
+                          ? 'Mark this COD order payment as verified?\nThis action cannot be undone.'
+                          : 'Please match the Transaction ID above before verifying.\nThis action cannot be undone.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.oliveGreen,
+            ),
+            child: const Text('Verify Payment'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await ref.update({'paymentStatus': 'verified'});
+      if (ctx.mounted)
+        showToast(ctx, 'Payment verified!', color: AppColors.oliveGreen);
+    }
+  }
+
+  /// Open delivery location in OpenStreetMap via URL
+  Future<void> _openMap(double lat, double lng, String address) async {
+    final uri = Uri.parse(
+      'https://www.openstreetmap.org/?mlat=$lat&mlon=$lng&zoom=16',
+    );
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 
   @override
@@ -1735,13 +1966,25 @@ class OrdersScreen extends StatelessWidget {
               final status = data['status']?.toString() ?? 'pending';
               final paymentStatus =
                   data['paymentStatus']?.toString() ?? 'pending';
+              final paymentMethod = data['paymentMethod']?.toString() ?? 'cod';
+              final transactionId = data['transactionId']?.toString();
               final total = toDouble(data['totalAmount']);
               final items = data['items'] as List? ?? [];
               final orderId = docs[i].id;
               final shortId = orderId.length > 8
                   ? orderId.substring(0, 8)
                   : orderId;
+              final displayOrderId = data['orderId']?.toString() ?? shortId;
               final statusColor = AppColors.statusColor(status);
+
+              // delivery address & map location
+              final deliveryAddr = safeMap(data['deliveryAddress']);
+              final mapLocation = safeMap(deliveryAddr['mapLocation']);
+              final lat = mapLocation['latitude'] as double?;
+              final lng = mapLocation['longitude'] as double?;
+              final mapAddress = mapLocation['address']?.toString() ?? '';
+              final hasMapLocation = lat != null && lng != null;
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
@@ -1767,14 +2010,14 @@ class OrdersScreen extends StatelessWidget {
                       ),
                     ),
                     title: Text(
-                      '#$shortId',
+                      '#${displayOrderId.length > 12 ? displayOrderId.substring(displayOrderId.length - 12) : displayOrderId}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                       ),
                     ),
                     subtitle: Text(
-                      '₹${total.toStringAsFixed(2)} · ${items.length} items',
+                      '₹${total.toStringAsFixed(2)} · ${items.length} item${items.length != 1 ? 's' : ''}',
                       style: const TextStyle(fontSize: 11),
                     ),
                     trailing: Container(
@@ -1787,7 +2030,7 @@ class OrdersScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        status.toUpperCase(),
+                        status.replaceAll('_', ' ').toUpperCase(),
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.bold,
@@ -1800,65 +2043,207 @@ class OrdersScreen extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                         child: Column(
                           children: [
+                            // ── ORDERED PRODUCTS ──────────────────────────
+                            _section(
+                              Icons.shopping_bag_outlined,
+                              'Ordered Items',
+                              AppColors.secondaryBlue,
+                              Column(
+                                children: items.isEmpty
+                                    ? [
+                                        const Text(
+                                          'No items',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                      ]
+                                    : items.map((item) {
+                                        final itemMap = safeMap(item);
+                                        final pName =
+                                            itemMap['productName']
+                                                ?.toString() ??
+                                            'Product';
+                                        final qty = toInt(itemMap['quantity']);
+                                        final pPrice = toDouble(
+                                          itemMap['price'],
+                                        );
+                                        final pTotal = toDouble(
+                                          itemMap['total'],
+                                        );
+                                        final pId =
+                                            itemMap['productId']?.toString() ??
+                                            '';
+                                        return Container(
+                                          margin: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.secondaryBlue
+                                                .withOpacity(0.05),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            border: Border.all(
+                                              color: AppColors.secondaryBlue
+                                                  .withOpacity(0.15),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: AppColors
+                                                      .primaryDarkBlue
+                                                      .withOpacity(0.1),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Center(
+                                                  child: Text(
+                                                    pName.isNotEmpty
+                                                        ? pName[0].toUpperCase()
+                                                        : 'P',
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: AppColors
+                                                          .primaryDarkBlue,
+                                                      fontSize: 16,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      pName,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      '₹${pPrice.toStringAsFixed(0)} × $qty',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: dark
+                                                            ? Colors.white54
+                                                            : AppColors
+                                                                  .greyText,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Text(
+                                                '₹${pTotal.toStringAsFixed(0)}',
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      AppColors.primaryDarkBlue,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }).toList(),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // ── CUSTOMER ──────────────────────────────────
                             _section(
                               Icons.person_outline,
                               'Customer',
                               AppColors.primaryDarkBlue,
-                              FutureBuilder<DocumentSnapshot>(
-                                future: fs
-                                    .collection('users')
-                                    .doc(data['userId']?.toString())
-                                    .get(),
-                                builder: (_, userSnap) {
-                                  if (!userSnap.hasData)
-                                    return const Text('Loading...');
-                                  final userData = safeMap(
-                                    userSnap.data?.data(),
-                                  );
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _infoRow(
-                                        'Name',
-                                        userData['name']?.toString() ?? 'N/A',
-                                      ),
-                                      _infoRow(
-                                        'Email',
-                                        userData['email']?.toString() ?? 'N/A',
-                                      ),
-                                      _infoRow(
-                                        'Phone',
-                                        userData['phone']?.toString() ?? 'N/A',
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            _section(
-                              Icons.location_on,
-                              'Address',
-                              AppColors.oliveGreen,
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    safeMap(
-                                          data['deliveryAddress'],
-                                        )['street']?.toString() ??
-                                        'No address',
-                                    style: const TextStyle(fontSize: 12),
+                                  _infoRow(
+                                    'Name',
+                                    data['userName']?.toString() ?? 'N/A',
                                   ),
-                                  Text(
-                                    '${safeMap(data['deliveryAddress'])['city'] ?? ''}, ${safeMap(data['deliveryAddress'])['state'] ?? ''}',
-                                    style: const TextStyle(fontSize: 12),
+                                  _infoRow(
+                                    'Email',
+                                    data['userEmail']?.toString() ?? 'N/A',
                                   ),
                                 ],
                               ),
                             ),
                             const SizedBox(height: 10),
+
+                            // ── DELIVERY ADDRESS ──────────────────────────
+                            _section(
+                              Icons.location_on,
+                              'Delivery Address',
+                              AppColors.oliveGreen,
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    deliveryAddr['street']?.toString() ??
+                                        'No address',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  Text(
+                                    '${deliveryAddr['city'] ?? ''}, ${deliveryAddr['state'] ?? ''} - ${deliveryAddr['pincode'] ?? ''}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  if (deliveryAddr['phone'] != null) ...[
+                                    const SizedBox(height: 4),
+                                    _infoRow(
+                                      'Phone',
+                                      deliveryAddr['phone'].toString(),
+                                    ),
+                                  ],
+                                  // Map button — opens OpenStreetMap
+                                  if (hasMapLocation) ...[
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _openMap(lat!, lng!, mapAddress),
+                                        icon: const Icon(
+                                          Icons.map_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'View on Map',
+                                          style: TextStyle(fontSize: 13),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppColors.oliveGreen,
+                                          side: const BorderSide(
+                                            color: AppColors.oliveGreen,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 8,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // ── PAYMENT ───────────────────────────────────
                             _section(
                               Icons.payment,
                               'Payment',
@@ -1868,22 +2253,70 @@ class OrdersScreen extends StatelessWidget {
                                 children: [
                                   _infoRow(
                                     'Method',
-                                    data['paymentMethod']
-                                            ?.toString()
-                                            ?.toUpperCase() ??
-                                        'N/A',
+                                    paymentMethod.toUpperCase(),
                                   ),
                                   _infoRow(
                                     'Status',
-                                    paymentStatus.toUpperCase(),
+                                    paymentStatus
+                                        .replaceAll('_', ' ')
+                                        .toUpperCase(),
                                   ),
+                                  // Show transaction ID for QR/online payments
+                                  if ((paymentMethod.toLowerCase() == 'qr' ||
+                                          paymentMethod.toLowerCase() ==
+                                              'online' ||
+                                          paymentMethod.toLowerCase() ==
+                                              'upi') &&
+                                      transactionId != null &&
+                                      transactionId.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.yellowHighlight
+                                            .withOpacity(0.1),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AppColors.yellowHighlight
+                                              .withOpacity(0.35),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Transaction ID',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.greyText,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          SelectableText(
+                                            transactionId,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.primaryDarkBlue,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                   if (paymentStatus != 'verified') ...[
                                     const SizedBox(height: 10),
                                     SizedBox(
                                       width: double.infinity,
                                       child: ElevatedButton.icon(
-                                        onPressed: () => _verifyPayment(
+                                        // Confirmation dialog before verifying
+                                        onPressed: () => _confirmVerifyPayment(
                                           docs[i].reference,
+                                          paymentMethod,
+                                          transactionId,
                                           ctx,
                                         ),
                                         icon: const Icon(
@@ -1904,48 +2337,39 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
+
+                            // ── UPDATE STATUS ─────────────────────────────
                             _section(
                               Icons.update,
                               'Update Status',
                               AppColors.secondaryBlue,
-                              DropdownButtonFormField<String>(
-                                value: status,
-                                decoration: InputDecoration(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  // Confirmation dialog before changing status
+                                  onPressed: () => _confirmStatusChange(
+                                    docs[i].reference,
+                                    status,
+                                    ctx,
                                   ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                  icon: const Icon(
+                                    Icons.swap_horiz_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    'Change Status  (Now: ${status.replaceAll('_', ' ').toUpperCase()})',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.secondaryBlue,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
                                   ),
                                 ),
-                                items:
-                                    const [
-                                          'pending',
-                                          'confirmed',
-                                          'processing',
-                                          'shipped',
-                                          'delivered',
-                                          'cancelled',
-                                        ]
-                                        .map(
-                                          (s) => DropdownMenuItem(
-                                            value: s,
-                                            child: Text(
-                                              s.toUpperCase(),
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ),
-                                        )
-                                        .toList(),
-                                onChanged: (newStatus) async {
-                                  if (newStatus != null)
-                                    await _updateOrderStatus(
-                                      docs[i].reference,
-                                      newStatus,
-                                      ctx,
-                                    );
-                                },
                               ),
                             ),
                           ],
@@ -1996,6 +2420,7 @@ class OrdersScreen extends StatelessWidget {
   Widget _infoRow(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
     child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           '$label: ',
@@ -2008,7 +2433,7 @@ class OrdersScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// USERS SCREEN (Fixed - uses stream for real-time updates)
+// USERS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class UsersScreen extends StatelessWidget {
   const UsersScreen({super.key});
@@ -2021,12 +2446,11 @@ class UsersScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot>(
         stream: fs.collection('users').snapshots(),
         builder: (_, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
+          if (snap.connectionState == ConnectionState.waiting)
             return const Center(
               child: CircularProgressIndicator(color: AppColors.secondaryBlue),
             );
-          }
-          if (snap.hasError) {
+          if (snap.hasError)
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2046,8 +2470,7 @@ class UsersScreen extends StatelessWidget {
                 ],
               ),
             );
-          }
-          if (!snap.hasData || snap.data!.docs.isEmpty) {
+          if (!snap.hasData || snap.data!.docs.isEmpty)
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2069,7 +2492,6 @@ class UsersScreen extends StatelessWidget {
                 ],
               ),
             );
-          }
           final docs = snap.data!.docs;
           return ListView.builder(
             padding: const EdgeInsets.all(14),
@@ -2174,10 +2596,11 @@ class UsersScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// FEEDBACKS SCREEN
+// FEEDBACKS SCREEN — FIXED: shows feedbacker name from order data or users collection
 // ══════════════════════════════════════════════════════════════════════════════
 class FeedbacksScreen extends StatelessWidget {
   const FeedbacksScreen({super.key});
+
   @override
   Widget build(BuildContext context) {
     final fs = FirebaseFirestore.instance;
@@ -2207,7 +2630,7 @@ class FeedbacksScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'No feedback',
+                    'No feedback yet',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -2225,6 +2648,15 @@ class FeedbacksScreen extends StatelessWidget {
               final rating = toDouble(data['rating']);
               final comment = data['comment']?.toString() ?? 'No comment';
               final createdAt = data['createdAt'] as Timestamp?;
+              final userId = data['userId']?.toString();
+
+              // Try to read name from feedback doc fields first
+              // (some apps store userName or userEmail directly in feedback doc)
+              final nameFromDoc =
+                  data['userName']?.toString() ??
+                  data['name']?.toString() ??
+                  data['userEmail']?.toString();
+
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
@@ -2253,6 +2685,49 @@ class FeedbacksScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Show name: from doc directly OR fetch from users collection
+                          if (nameFromDoc != null && nameFromDoc.isNotEmpty)
+                            Text(
+                              nameFromDoc,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            )
+                          else if (userId != null && userId.isNotEmpty)
+                            FutureBuilder<DocumentSnapshot>(
+                              future: fs.collection('users').doc(userId).get(),
+                              builder: (_, userSnap) {
+                                String displayName = 'Anonymous';
+                                if (userSnap.hasData && userSnap.data!.exists) {
+                                  final userData = safeMap(
+                                    userSnap.data!.data(),
+                                  );
+                                  displayName =
+                                      userData['name']?.toString().isNotEmpty ==
+                                          true
+                                      ? userData['name'].toString()
+                                      : userData['email']?.toString() ??
+                                            'Anonymous';
+                                }
+                                return Text(
+                                  displayName,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                );
+                              },
+                            )
+                          else
+                            const Text(
+                              'Anonymous',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          const SizedBox(height: 4),
                           Row(
                             children: List.generate(
                               5,
@@ -2292,7 +2767,35 @@ class FeedbacksScreen extends StatelessWidget {
                         color: AppColors.redLogo,
                         size: 20,
                       ),
-                      onPressed: () => docs[i].reference.delete(),
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (dialogCtx) => AlertDialog(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            title: const Text('Delete Feedback'),
+                            content: const Text(
+                              'Are you sure you want to delete this feedback?',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.pop(dialogCtx, false),
+                                child: const Text('Cancel'),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogCtx, true),
+                                child: const Text(
+                                  'Delete',
+                                  style: TextStyle(color: AppColors.redLogo),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm == true) docs[i].reference.delete();
+                      },
                     ),
                   ],
                 ),
@@ -2412,7 +2915,14 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
                     children: [
-                      _profileTile(Icons.phone, 'Phone', 'Not provided', dark),
+                      _profileTile(
+                        Icons.phone,
+                        'Phone',
+                        data['phone']?.toString().isNotEmpty == true
+                            ? data['phone'].toString()
+                            : 'Not provided',
+                        dark,
+                      ),
                       const SizedBox(height: 12),
                       _profileTile(Icons.email, 'Email', email, dark),
                       const SizedBox(height: 12),
