@@ -1,3 +1,4 @@
+// import 'dart:convert';
 import 'dart:convert';
 import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
@@ -9,6 +10,8 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:http/http.dart' as http;
 
 // ══════════════════════════════════════════════════════════════════════════════
 // BRAND TOKENS
@@ -24,6 +27,8 @@ class AppColors {
   static const Color darkText = Color(0xFF1A2A3A);
   static const Color oliveGreen = Color(0xFF69762D);
   static const Color greyText = Color(0xFF6B7A8A);
+  static const Color successGreen = Color(0xFF2E7D32);
+  static const Color warningOrange = Color(0xFFE65100);
 
   static const List<Color> primaryGradient = [primaryDarkBlue, secondaryBlue];
 
@@ -121,6 +126,7 @@ class MyApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => EmailProvider()),
       ],
       child: Consumer<ThemeProvider>(
         builder: (_, tp, __) => MaterialApp(
@@ -132,6 +138,125 @@ class MyApp extends StatelessWidget {
           home: const AuthWrapper(),
         ),
       ),
+    );
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// EMAIL PROVIDER
+// ══════════════════════════════════════════════════════════════════════════════
+class EmailProvider extends ChangeNotifier {
+  final FirebaseFirestore _fs = FirebaseFirestore.instance;
+  bool _isSending = false;
+  bool get isSending => _isSending;
+
+  Future<void> sendEmail({
+    required List<String> toEmails,
+    required String subject,
+    required String body,
+    bool isHtml = false,
+  }) async {
+    _isSending = true;
+    notifyListeners();
+
+    try {
+      final response = await http.post(
+        Uri.parse('https://samruddhiindustries.netlify.app/api/send-mail'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({
+          'to': toEmails,
+          'subject': subject,
+          'body': body,
+          'isHtml': isHtml,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        _isSending = false;
+        notifyListeners();
+        return;
+      } else {
+        throw Exception('Failed to send email');
+      }
+    } catch (e) {
+      _isSending = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> sendOrderStatusEmail({
+    required String userEmail,
+    required String userName,
+    required String orderId,
+    required String status,
+    required double totalAmount,
+  }) async {
+    final subject = 'Order Status Update - #${orderId.substring(0, 8)}';
+    final body =
+        '''
+      <html>
+        <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <div style="background: linear-gradient(135deg, #0E3F7A, #1975B1); padding: 20px; border-radius: 10px; text-align: center;">
+            <h1 style="color: white; margin: 0;">Order Update</h1>
+          </div>
+          <div style="padding: 20px; border: 1px solid #e0e0e0; border-radius: 0 0 10px 10px;">
+            <h2>Hello ${userName},</h2>
+            <p>Your order <strong>#${orderId.substring(0, 8)}</strong> status has been updated to:</p>
+            <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; text-align: center; margin: 20px 0;">
+              <h2 style="color: #0E3F7A; margin: 0; text-transform: uppercase;">${status}</h2>
+            </div>
+            <p><strong>Total Amount:</strong> ₹${totalAmount.toStringAsFixed(2)}</p>
+            <p>Track your order status anytime in the app.</p>
+            <hr style="border: 1px solid #eee; margin: 20px 0;">
+            <p style="color: #666; font-size: 12px;">This is an automated email. Please do not reply.</p>
+          </div>
+        </body>
+      </html>
+    ''';
+
+    await sendEmail(
+      toEmails: [userEmail],
+      subject: subject,
+      body: body,
+      isHtml: true,
+    );
+  }
+
+  Future<void> sendPaymentVerifiedEmail({
+    required String userEmail,
+    required String userName,
+    required String orderId,
+    required double totalAmount,
+  }) async {
+    final subject = 'Payment Verified - Order #${orderId.substring(0, 8)}';
+    final body =
+        '''
+      <html>
+        <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <div style="background: linear-gradient(135deg, #2E7D32, #4CAF50); padding: 20px; border-radius: 10px; text-align: center;">
+            <h1 style="color: white; margin: 0;">✅ Payment Verified!</h1>
+          </div>
+          <div style="padding: 20px; border: 1px solid #e0e0e0; border-radius: 0 0 10px 10px;">
+            <h2>Hello ${userName},</h2>
+            <p>Your payment for order <strong>#${orderId.substring(0, 8)}</strong> has been verified successfully.</p>
+            <div style="background: #e8f5e9; padding: 15px; border-radius: 8px; text-align: center; margin: 20px 0;">
+              <h2 style="color: #2E7D32; margin: 0;">₹${totalAmount.toStringAsFixed(2)}</h2>
+              <p style="margin: 0; color: #2E7D32;">Payment Confirmed</p>
+            </div>
+            <p>Your order will be processed and shipped soon.</p>
+            <hr style="border: 1px solid #eee; margin: 20px 0;">
+            <p style="color: #666; font-size: 12px;">This is an automated email. Please do not reply.</p>
+          </div>
+        </body>
+      </html>
+    ''';
+
+    await sendEmail(
+      toEmails: [userEmail],
+      subject: subject,
+      body: body,
+      isHtml: true,
     );
   }
 }
@@ -279,6 +404,7 @@ class AuthProvider extends ChangeNotifier {
       _user = u;
       if (u != null) {
         await _setupUserStream(u.uid);
+        await _setupFCMToken(u.uid);
       } else {
         _isAdmin = false;
         _userDocStream = null;
@@ -286,6 +412,17 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
       }
     });
+  }
+
+  Future<void> _setupFCMToken(String uid) async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token != null) {
+        await _fs.collection('users').doc(uid).update({'fcmToken': token});
+      }
+    } catch (e) {
+      print('FCM token setup error: $e');
+    }
   }
 
   Future<void> _setupUserStream(String uid) async {
@@ -839,7 +976,7 @@ class _MainAdminScreenState extends State<MainAdminScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// DASHBOARD SCREEN
+// DASHBOARD SCREEN WITH EMAIL QUICK ACTION
 // ══════════════════════════════════════════════════════════════════════════════
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -883,6 +1020,282 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (e) {
       setState(() => _loading = false);
     }
+  }
+
+  void _showEmailDialog(BuildContext context) {
+    final emailProvider = Provider.of<EmailProvider>(context, listen: false);
+    final fs = FirebaseFirestore.instance;
+    final _subjectController = TextEditingController();
+    final _bodyController = TextEditingController();
+    bool isHtml = false;
+    String selectedRecipient = 'all';
+    List<String> selectedUsers = [];
+    List<Map<String, dynamic>> usersList = [];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) {
+          return AlertDialog(
+            title: const Text(
+              'Send Email',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            content: SizedBox(
+              width: 400,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Recipient selection
+                    const Text(
+                      'Recipients',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: RadioListTile<String>(
+                            title: const Text('All Users'),
+                            value: 'all',
+                            groupValue: selectedRecipient,
+                            onChanged: (v) => setStateDialog(() {
+                              selectedRecipient = v!;
+                              selectedUsers.clear();
+                            }),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        Expanded(
+                          child: RadioListTile<String>(
+                            title: const Text('Select Users'),
+                            value: 'selected',
+                            groupValue: selectedRecipient,
+                            onChanged: (v) => setStateDialog(() {
+                              selectedRecipient = v!;
+                              _loadUsers();
+                            }),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (selectedRecipient == 'selected') ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        height: 120,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey[300]!),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: FutureBuilder<QuerySnapshot>(
+                          future: fs.collection('users').get(),
+                          builder: (_, snap) {
+                            if (!snap.hasData) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            usersList = snap.data!.docs.map((doc) {
+                              final data = safeMap(doc.data());
+                              return {
+                                'id': doc.id,
+                                'name': data['name']?.toString() ?? 'User',
+                                'email': data['email']?.toString() ?? '',
+                              };
+                            }).toList();
+                            return ListView.builder(
+                              itemCount: usersList.length,
+                              itemBuilder: (_, i) {
+                                final user = usersList[i];
+                                final isSelected = selectedUsers.contains(
+                                  user['id'],
+                                );
+                                return CheckboxListTile(
+                                  title: Text(
+                                    user['name'] ?? 'User',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    user['email'] ?? '',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  value: isSelected,
+                                  onChanged: (_) => setStateDialog(() {
+                                    if (isSelected) {
+                                      selectedUsers.remove(user['id']);
+                                    } else {
+                                      selectedUsers.add(user['id']);
+                                    }
+                                  }),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _subjectController,
+                      decoration: const InputDecoration(
+                        labelText: 'Subject',
+                        prefixIcon: Icon(Icons.subject),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Text(
+                          'HTML Format',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                        const SizedBox(width: 8),
+                        Switch(
+                          value: isHtml,
+                          onChanged: (v) => setStateDialog(() {
+                            isHtml = v;
+                            if (isHtml) {
+                              _bodyController.text = '''
+<html>
+  <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <div style="background: linear-gradient(135deg, #0E3F7A, #1975B1); padding: 20px; border-radius: 10px; text-align: center;">
+      <h1 style="color: white; margin: 0;">Your Brand</h1>
+    </div>
+    <div style="padding: 20px; border: 1px solid #e0e0e0; border-radius: 0 0 10px 10px;">
+      <p>Hello,</p>
+      <p>Write your message here...</p>
+      <hr style="border: 1px solid #eee; margin: 20px 0;">
+      <p style="color: #666; font-size: 12px;">This is an automated email.</p>
+    </div>
+  </body>
+</html>''';
+                            } else {
+                              _bodyController.text =
+                                  'Hello,\n\nWrite your message here...\n\nRegards,\nAdmin';
+                            }
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _bodyController,
+                      maxLines: 10,
+                      decoration: const InputDecoration(
+                        labelText: 'Message Body',
+                        alignLabelWithHint: true,
+                        prefixIcon: Icon(Icons.message),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: emailProvider.isSending
+                    ? null
+                    : () async {
+                        try {
+                          List<String> emails = [];
+                          if (selectedRecipient == 'all') {
+                            final usersSnapshot = await fs
+                                .collection('users')
+                                .get();
+                            emails = usersSnapshot.docs
+                                .map(
+                                  (doc) =>
+                                      safeMap(
+                                        doc.data(),
+                                      )['email']?.toString() ??
+                                      '',
+                                )
+                                .where((e) => e.isNotEmpty)
+                                .toList();
+                          } else {
+                            for (final userId in selectedUsers) {
+                              final doc = await fs
+                                  .collection('users')
+                                  .doc(userId)
+                                  .get();
+                              if (doc.exists) {
+                                final email =
+                                    safeMap(doc.data())['email']?.toString() ??
+                                    '';
+                                if (email.isNotEmpty) emails.add(email);
+                              }
+                            }
+                          }
+
+                          if (emails.isEmpty) {
+                            showToast(
+                              ctx,
+                              'No recipients selected',
+                              color: AppColors.redLogo,
+                            );
+                            return;
+                          }
+
+                          await emailProvider.sendEmail(
+                            toEmails: emails,
+                            subject: _subjectController.text.trim(),
+                            body: _bodyController.text,
+                            isHtml: isHtml,
+                          );
+
+                          if (ctx.mounted) {
+                            Navigator.pop(ctx);
+                            showToast(
+                              ctx,
+                              'Email sent to ${emails.length} recipient(s)!',
+                              color: AppColors.oliveGreen,
+                            );
+                          }
+                        } catch (e) {
+                          showToast(
+                            ctx,
+                            'Failed to send email: $e',
+                            color: AppColors.redLogo,
+                          );
+                        }
+                      },
+                icon: emailProvider.isSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send),
+                label: Text(
+                  emailProvider.isSending ? 'Sending...' : 'Send Email',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _loadUsers() async {
+    // This is handled inside the dialog
   }
 
   @override
@@ -1087,6 +1500,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              // NEW: Email Quick Action
+              Row(
+                children: [
+                  Expanded(
+                    child: _quickAction(
+                      'Send Email',
+                      Icons.email_outlined,
+                      AppColors.redLogo,
+                      () => _showEmailDialog(context),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _quickAction(
+                      'View Profile',
+                      Icons.person_outline,
+                      AppColors.primaryDarkBlue,
+                      () => _navigateTo(const ProfileScreen()),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 16),
             ],
           ),
@@ -1180,7 +1616,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// PRODUCTS SCREEN
+// PRODUCTS SCREEN (Removed Email Button from here)
 // ══════════════════════════════════════════════════════════════════════════════
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -1198,6 +1634,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String? _base64Image;
   bool _isUploading = false;
   final ImagePicker _picker = ImagePicker();
+  String? _editingDocId;
 
   Future<void> _pickImage() async {
     final picked = await _picker.pickImage(
@@ -1221,13 +1658,29 @@ class _ProductsScreenState extends State<ProductsScreen> {
     _category.clear();
     _description.clear();
     _base64Image = null;
+    _editingDocId = null;
+    _showProductDialog(isEdit: false);
+  }
+
+  void _showEditProductDialog(Map<String, dynamic> data, String docId) {
+    _name.text = data['name']?.toString() ?? '';
+    _price.text = data['price']?.toString() ?? '';
+    _stock.text = data['stock']?.toString() ?? '';
+    _category.text = data['category']?.toString() ?? '';
+    _description.text = data['description']?.toString() ?? '';
+    _base64Image = data['imageBase64']?.toString();
+    _editingDocId = docId;
+    _showProductDialog(isEdit: true);
+  }
+
+  void _showProductDialog({required bool isEdit}) {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
-          title: const Text(
-            'Add Product',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          title: Text(
+            isEdit ? 'Update Product' : 'Add Product',
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -1251,7 +1704,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: AppColors.lightBlue),
                       ),
-                      child: _base64Image != null
+                      child: _base64Image != null && _base64Image!.isNotEmpty
                           ? ClipRRect(
                               borderRadius: BorderRadius.circular(14),
                               child: Image.memory(
@@ -1353,24 +1806,42 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   );
                   return;
                 }
-                await _fs.collection('products').add({
+                final productData = {
                   'name': _name.text.trim(),
                   'price': double.tryParse(_price.text) ?? 0,
                   'stock': int.tryParse(_stock.text) ?? 0,
                   'category': _category.text.trim(),
                   'description': _description.text.trim(),
                   'imageBase64': _base64Image,
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted)
-                  showToast(
-                    context,
-                    'Product added!',
-                    color: AppColors.oliveGreen,
-                  );
+                };
+
+                if (isEdit && _editingDocId != null) {
+                  await _fs
+                      .collection('products')
+                      .doc(_editingDocId)
+                      .update(productData);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted)
+                    showToast(
+                      context,
+                      'Product updated!',
+                      color: AppColors.oliveGreen,
+                    );
+                } else {
+                  await _fs.collection('products').add({
+                    ...productData,
+                    'createdAt': FieldValue.serverTimestamp(),
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted)
+                    showToast(
+                      context,
+                      'Product added!',
+                      color: AppColors.oliveGreen,
+                    );
+                }
               },
-              child: const Text('Add'),
+              child: Text(isEdit ? 'Update' : 'Add'),
             ),
           ],
         ),
@@ -1560,11 +2031,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             children: [
                               IconButton(
                                 icon: const Icon(
+                                  Icons.edit_outlined,
+                                  color: AppColors.secondaryBlue,
+                                  size: 20,
+                                ),
+                                onPressed: () =>
+                                    _showEditProductDialog(data, docId),
+                                tooltip: 'Edit Product',
+                              ),
+                              IconButton(
+                                icon: const Icon(
                                   Icons.delete_outline,
                                   color: AppColors.redLogo,
                                   size: 20,
                                 ),
                                 onPressed: () => _deleteProduct(docId),
+                                tooltip: 'Delete Product',
                               ),
                             ],
                           ),
@@ -1668,22 +2150,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ORDERS SCREEN — FIXED:
-//  1. Shows ordered product details (name, qty, price, total per item)
-//  2. Confirmation dialog before status change
-//  3. Confirmation dialog before payment verification (shows transaction ID for QR)
-//  4. Map button to open delivery location in OpenStreetMap
+// ORDERS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class OrdersScreen extends StatelessWidget {
   const OrdersScreen({super.key});
 
-  /// Confirmation dialog before changing order status
   Future<void> _confirmStatusChange(
     DocumentReference ref,
     String currentStatus,
     BuildContext ctx,
+    String userEmail,
+    String userName,
+    String orderId,
+    double totalAmount,
   ) async {
     String? selectedStatus = currentStatus;
+    final emailProvider = Provider.of<EmailProvider>(ctx, listen: false);
 
     final confirmed = await showDialog<bool>(
       context: ctx,
@@ -1752,6 +2234,35 @@ class OrdersScreen extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.secondaryBlue.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.email_outlined,
+                      size: 16,
+                      color: AppColors.secondaryBlue,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Email notification will be sent to customer',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    Switch(
+                      value: true,
+                      onChanged: (v) {},
+                      activeColor: AppColors.oliveGreen,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
           actions: [
@@ -1774,18 +2285,38 @@ class OrdersScreen extends StatelessWidget {
         selectedStatus != null &&
         selectedStatus != currentStatus) {
       await ref.update({'status': selectedStatus});
+
+      if (userEmail.isNotEmpty) {
+        try {
+          await emailProvider.sendOrderStatusEmail(
+            userEmail: userEmail,
+            userName: userName,
+            orderId: orderId,
+            status: selectedStatus!,
+            totalAmount: totalAmount,
+          );
+        } catch (e) {
+          print('Email send error: $e');
+        }
+      }
+
       if (ctx.mounted)
         showToast(ctx, 'Status → ${selectedStatus!.toUpperCase()}');
     }
   }
 
-  /// Confirmation dialog before verifying payment — shows transaction ID for QR
   Future<void> _confirmVerifyPayment(
     DocumentReference ref,
     String paymentMethod,
     String? transactionId,
     BuildContext ctx,
+    String userEmail,
+    String userName,
+    String orderId,
+    double totalAmount,
   ) async {
+    final emailProvider = Provider.of<EmailProvider>(ctx, listen: false);
+
     final confirmed = await showDialog<bool>(
       context: ctx,
       builder: (dialogCtx) => AlertDialog(
@@ -1815,7 +2346,6 @@ class OrdersScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Show transaction ID box for QR/online payments
             if (paymentMethod.toLowerCase() == 'qr' ||
                 paymentMethod.toLowerCase() == 'online' ||
                 paymentMethod.toLowerCase() == 'upi') ...[
@@ -1884,6 +2414,35 @@ class OrdersScreen extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.oliveGreen.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.email_outlined,
+                    size: 16,
+                    color: AppColors.oliveGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Email notification will be sent to customer',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  Switch(
+                    value: true,
+                    onChanged: (v) {},
+                    activeColor: AppColors.oliveGreen,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         actions: [
@@ -1904,12 +2463,25 @@ class OrdersScreen extends StatelessWidget {
 
     if (confirmed == true) {
       await ref.update({'paymentStatus': 'verified'});
+
+      if (userEmail.isNotEmpty) {
+        try {
+          await emailProvider.sendPaymentVerifiedEmail(
+            userEmail: userEmail,
+            userName: userName,
+            orderId: orderId,
+            totalAmount: totalAmount,
+          );
+        } catch (e) {
+          print('Email send error: $e');
+        }
+      }
+
       if (ctx.mounted)
         showToast(ctx, 'Payment verified!', color: AppColors.oliveGreen);
     }
   }
 
-  /// Open delivery location in OpenStreetMap via URL
   Future<void> _openMap(double lat, double lng, String address) async {
     final uri = Uri.parse(
       'https://www.openstreetmap.org/?mlat=$lat&mlon=$lng&zoom=16',
@@ -1976,8 +2548,9 @@ class OrdersScreen extends StatelessWidget {
                   : orderId;
               final displayOrderId = data['orderId']?.toString() ?? shortId;
               final statusColor = AppColors.statusColor(status);
+              final userEmail = data['userEmail']?.toString() ?? '';
+              final userName = data['userName']?.toString() ?? 'Customer';
 
-              // delivery address & map location
               final deliveryAddr = safeMap(data['deliveryAddress']);
               final mapLocation = safeMap(deliveryAddr['mapLocation']);
               final lat = mapLocation['latitude'] as double?;
@@ -2043,7 +2616,6 @@ class OrdersScreen extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                         child: Column(
                           children: [
-                            // ── ORDERED PRODUCTS ──────────────────────────
                             _section(
                               Icons.shopping_bag_outlined,
                               'Ordered Items',
@@ -2069,9 +2641,6 @@ class OrdersScreen extends StatelessWidget {
                                         final pTotal = toDouble(
                                           itemMap['total'],
                                         );
-                                        final pId =
-                                            itemMap['productId']?.toString() ??
-                                            '';
                                         return Container(
                                           margin: const EdgeInsets.only(
                                             bottom: 8,
@@ -2159,8 +2728,6 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // ── CUSTOMER ──────────────────────────────────
                             _section(
                               Icons.person_outline,
                               'Customer',
@@ -2180,8 +2747,6 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // ── DELIVERY ADDRESS ──────────────────────────
                             _section(
                               Icons.location_on,
                               'Delivery Address',
@@ -2205,7 +2770,6 @@ class OrdersScreen extends StatelessWidget {
                                       deliveryAddr['phone'].toString(),
                                     ),
                                   ],
-                                  // Map button — opens OpenStreetMap
                                   if (hasMapLocation) ...[
                                     const SizedBox(height: 10),
                                     SizedBox(
@@ -2242,8 +2806,6 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // ── PAYMENT ───────────────────────────────────
                             _section(
                               Icons.payment,
                               'Payment',
@@ -2261,7 +2823,6 @@ class OrdersScreen extends StatelessWidget {
                                         .replaceAll('_', ' ')
                                         .toUpperCase(),
                                   ),
-                                  // Show transaction ID for QR/online payments
                                   if ((paymentMethod.toLowerCase() == 'qr' ||
                                           paymentMethod.toLowerCase() ==
                                               'online' ||
@@ -2312,12 +2873,15 @@ class OrdersScreen extends StatelessWidget {
                                     SizedBox(
                                       width: double.infinity,
                                       child: ElevatedButton.icon(
-                                        // Confirmation dialog before verifying
                                         onPressed: () => _confirmVerifyPayment(
                                           docs[i].reference,
                                           paymentMethod,
                                           transactionId,
                                           ctx,
+                                          userEmail,
+                                          userName,
+                                          orderId,
+                                          total,
                                         ),
                                         icon: const Icon(
                                           Icons.verified,
@@ -2337,8 +2901,6 @@ class OrdersScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-
-                            // ── UPDATE STATUS ─────────────────────────────
                             _section(
                               Icons.update,
                               'Update Status',
@@ -2346,11 +2908,14 @@ class OrdersScreen extends StatelessWidget {
                               SizedBox(
                                 width: double.infinity,
                                 child: ElevatedButton.icon(
-                                  // Confirmation dialog before changing status
                                   onPressed: () => _confirmStatusChange(
                                     docs[i].reference,
                                     status,
                                     ctx,
+                                    userEmail,
+                                    userName,
+                                    orderId,
+                                    total,
                                   ),
                                   icon: const Icon(
                                     Icons.swap_horiz_rounded,
@@ -2503,6 +3068,7 @@ class UsersScreen extends StatelessWidget {
               final email = data['email']?.toString() ?? '';
               final photoUrl = data['photoUrl']?.toString() ?? '';
               final lastLogin = data['lastLogin'] as Timestamp?;
+              final fcmToken = data['fcmToken']?.toString();
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
@@ -2559,6 +3125,26 @@ class UsersScreen extends StatelessWidget {
                                 color: dark ? Colors.white38 : Colors.grey[400],
                               ),
                             ),
+                          if (fcmToken != null && fcmToken.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(top: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.oliveGreen.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'FCM Enabled',
+                                style: TextStyle(
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.oliveGreen,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2596,7 +3182,7 @@ class UsersScreen extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// FEEDBACKS SCREEN — FIXED: shows feedbacker name from order data or users collection
+// FEEDBACKS SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
 class FeedbacksScreen extends StatelessWidget {
   const FeedbacksScreen({super.key});
@@ -2650,8 +3236,6 @@ class FeedbacksScreen extends StatelessWidget {
               final createdAt = data['createdAt'] as Timestamp?;
               final userId = data['userId']?.toString();
 
-              // Try to read name from feedback doc fields first
-              // (some apps store userName or userEmail directly in feedback doc)
               final nameFromDoc =
                   data['userName']?.toString() ??
                   data['name']?.toString() ??
@@ -2685,7 +3269,6 @@ class FeedbacksScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Show name: from doc directly OR fetch from users collection
                           if (nameFromDoc != null && nameFromDoc.isNotEmpty)
                             Text(
                               nameFromDoc,
